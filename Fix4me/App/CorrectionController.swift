@@ -65,7 +65,7 @@ final class CorrectionController {
         let scope = Prefs.scope
         let value = field.value as NSString
         guard value.length <= TextScope.wholeMaxLength || scope != .whole || field.selection.length > 0 else {
-            hud.show(.error("너무 길어요 — 고칠 부분을 선택해 주세요"), near: nil)
+            hud.show(.error("너무 길어요 — 고칠 부분을 선택해 주세요"), near: AXText.visibleFrame(field.element))
             return
         }
         var targets = TextScope.plan(
@@ -76,23 +76,23 @@ final class CorrectionController {
         if field.selection.length == 0, !targets.isEmpty {
             targets.removeAll { precomputer.isIgnored(value.substring(with: $0), level: level, in: field.element) }
             if targets.isEmpty {
-                hud.show(.error("무시한 글이에요 — 고치려면 선택하고 다시 눌러 주세요"), near: AXText.caretRect(field))
+                hud.show(.error("무시한 글이에요 — 고치려면 선택하고 다시 눌러 주세요"), near: AXText.visibleFrame(field.element))
                 return
             }
         }
-        guard let last = targets.last else {
-            hud.show(.error("교정할 텍스트가 없어요"), near: AXText.screenRect(of: field.selection, in: field.element))
+        guard !targets.isEmpty else {
+            hud.show(.error("교정할 텍스트가 없어요"), near: AXText.visibleFrame(field.element))
             return
         }
         guard targets.allSatisfy({ $0.length <= TextScope.maxLength }) else {
-            hud.show(.error("너무 길어요 — \(TextScope.maxLength)자 이하로 선택해 주세요"), near: nil)
+            hud.show(.error("너무 길어요 — \(TextScope.maxLength)자 이하로 선택해 주세요"), near: AXText.visibleFrame(field.element))
             return
         }
 
-        let anchor = AXText.caretRect(field) ?? AXText.screenRect(of: last, in: field.element)
+        let place = AXText.visibleFrame(field.element)
         let originals = targets.map { value.substring(with: $0) }
         if originals.contains(where: { service.cached($0, level: level) == nil }) {
-            hud.show(.working(level.workingTitle), near: anchor)
+            hud.show(.working(level.workingTitle), near: place)
         }
 
         let started = ContinuousClock.now
@@ -100,14 +100,13 @@ final class CorrectionController {
         do {
             corrected = try await correctAll(originals, ranges: targets, in: field.value, level: level)
         } catch {
-            hud.show(.error(error.localizedDescription), near: anchor)
+            hud.show(.error(error.localizedDescription), near: place)
             return
         }
         let elapsed = ContinuousClock.now - started
         log.info("corrected level=\(level.rawValue, privacy: .public) targets=\(targets.count) in \(elapsed.seconds, format: .fixed(precision: 2))s")
 
-        await finish(field: field, targets: targets, originals: originals, corrected: corrected, level: level,
-                     seconds: elapsed.seconds, anchor: anchor)
+        await finish(field: field, targets: targets, originals: originals, corrected: corrected, level: level)
     }
 
     /// 미리보기의 "적용": 그 문단만 고친다
@@ -121,20 +120,20 @@ final class CorrectionController {
                   case let .field(field) = AXText.peek(app, maxCharacters: TextScope.wholeMaxLength), CFEqual(field.element, element),
                   NSMaxRange(item.range) <= (field.value as NSString).length,
                   (field.value as NSString).substring(with: item.range) == item.original else {
-                hud.show(.error("내용이 바뀌어 적용하지 않았어요"), near: item.rect)
+                hud.show(.error("내용이 바뀌어 적용하지 않았어요"), near: AXText.visibleFrame(element))
                 return
             }
             AXText.prepareForWriting(field.element)
-            await finish(field: field, targets: [item.range], originals: [item.original], corrected: [item.corrected], level: item.level,
-                         seconds: 0, anchor: item.rect ?? AXText.caretRect(field))
+            await finish(field: field, targets: [item.range], originals: [item.original], corrected: [item.corrected], level: item.level)
         }
     }
 
     /// 교정 결과를 입력창에 쓰고, 되돌리기를 기록하고, 알린다.
     private func finish(
-        field: FocusedText, targets: [NSRange], originals: [String], corrected: [String], level: CorrectionLevel,
-        seconds: Double, anchor: NSRect?
+        field: FocusedText, targets: [NSRange], originals: [String], corrected: [String], level: CorrectionLevel
     ) async {
+        // 고치고 나면 입력창 크기가 달라질 수 있어 알릴 때마다 다시 잰다
+        var place: NSRect? { AXText.visibleFrame(field.element) }
         // 범위 안에서 실제로 바뀐 구간만, 글 전체 기준 위치로
         var edits: [TextEdit] = []
         for (i, range) in targets.enumerated() {
@@ -144,13 +143,13 @@ final class CorrectionController {
         }
         guard !edits.isEmpty else {
             precomputer.didWrite(field.value, before: field.value, processed: originals, to: field.element)
-            hud.show(.noChange(seconds: seconds), near: anchor)
+            hud.show(.noChange, near: place)
             return
         }
 
         // 기다리는 동안 글이 바뀌었으면 옛 결과로 덮어쓰지 않는다 (스냅샷 대조)
         guard let latest = AXText.currentValue(field.element), EditorText.same(latest, field.value) else {
-            hud.show(.error("기다리는 동안 내용이 바뀌어 취소했어요"), near: anchor)
+            hud.show(.error("기다리는 동안 내용이 바뀌어 취소했어요"), near: place)
             return
         }
 
@@ -168,11 +167,11 @@ final class CorrectionController {
                 precomputer.didWrite(now, before: now, processed: [now], to: field.element)
             }
             log.notice("write mismatch app=\(NSRunningApplication(processIdentifier: field.pid)?.bundleIdentifier ?? "?", privacy: .public)")
-            hud.show(.error("예상과 다르게 들어갔어요 — ⌘Z 로 되돌려 주세요"), near: anchor)
+            hud.show(.error("예상과 다르게 들어갔어요 — ⌘Z 로 되돌려 주세요"), near: place)
             return
         }
         guard !applied.edits.isEmpty else {
-            hud.show(.error("\(field.appName)에서 고칠 위치를 확인하지 못해 쓰지 않았어요"), near: anchor)
+            hud.show(.error("\(field.appName)에서 고칠 위치를 확인하지 못해 쓰지 않았어요"), near: place)
             return
         }
         if applied.edits.count == edits.count, let now = AXText.currentValue(field.element) {
@@ -188,7 +187,7 @@ final class CorrectionController {
             originals: originals, history: recorded
         )
         guard applied.edits.count == edits.count else {
-            hud.show(.error("\(edits.count)곳 중 \(applied.edits.count)곳만 고쳤어요 — \(HotKeyCenter.revert.label) 로 되돌릴 수 있어요"), near: anchor)
+            hud.show(.error("\(edits.count)곳 중 \(applied.edits.count)곳만 고쳤어요 — \(HotKeyCenter.revert.label) 로 되돌릴 수 있어요"), near: place)
             return
         }
 
@@ -198,7 +197,8 @@ final class CorrectionController {
             AXText.select(NSRange(location: caret, length: 0), in: field.element)
         }
         let hunks = zip(originals, corrected).flatMap { TextDiff.hunks(old: $0, new: $1) }
-        hud.show(.done(count: hunks.count, hunks: hunks, seconds: seconds), near: anchor)
+        let changes = zip(originals, corrected).filter { $0 != $1 }.map(HUDState.Change.init)
+        hud.show(.done(count: hunks.count, changes: changes), near: place)
     }
 
     /// 쓴 뒤 4초 동안 글이 다시 바뀌는지 본다 (진단용, 글 내용은 남기지 않고 길이와 시각만)
@@ -276,7 +276,7 @@ final class CorrectionController {
               zip(edit.undo, edit.inserted).allSatisfy({ e, text in
                   NSMaxRange(e.range) <= (value as NSString).length && (value as NSString).substring(with: e.range) == text
               }) else {
-            hud.show(.error("이미 내용이 바뀌었어요 — ⌘Z 를 써 주세요"), near: nil)
+            hud.show(.error("이미 내용이 바뀌었어요 — ⌘Z 를 써 주세요"), near: AXText.visibleFrame(edit.element))
             return
         }
         precomputer.suspended = true
@@ -288,7 +288,7 @@ final class CorrectionController {
         let ok = !applied.mismatch && applied.edits.count == edit.undo.count
         if ok { history.update(edit.history, outcome: .reverted) }
         hud.show(ok ? .reverted : .error("다 되돌리지 못했어요 — ⌘Z 를 써 주세요"),
-                 near: edit.undo.first.flatMap { AXText.screenRect(of: $0.range, in: edit.element) })
+                 near: AXText.visibleFrame(edit.element))
     }
 }
 

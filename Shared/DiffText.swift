@@ -25,19 +25,6 @@ enum DiffText {
         return TextDiff.isMostlyChanged(segments) ? removed(old) + AttributedString("\n") + added(new) : inline(segments)
     }
 
-    /// 알림용: 앞쪽 몇 곳만 "~~않~~ 안"
-    static func summary(_ hunks: [TextDiff.Hunk], limit: Int = 3) -> AttributedString {
-        var out = AttributedString()
-        for (i, h) in hunks.prefix(limit).enumerated() {
-            if i > 0 { out += AttributedString("   ") }
-            if !h.from.isEmpty { out += removed(shorten(h.from)) }
-            if !h.from.isEmpty, !h.to.isEmpty { out += AttributedString(" ") }
-            if !h.to.isEmpty { out += added(shorten(h.to)) }
-        }
-        if hunks.count > limit { out += AttributedString("  …") }
-        return out
-    }
-
     static func removed(_ t: String) -> AttributedString {
         var a = AttributedString(t)
         a.strikethroughStyle = .single
@@ -50,9 +37,5 @@ enum DiffText {
         a.inlinePresentationIntent = .stronglyEmphasized
         a.foregroundColor = .green
         return a
-    }
-
-    private static func shorten(_ s: String) -> String {
-        s.count > 16 ? s.prefix(15) + "…" : s
     }
 }

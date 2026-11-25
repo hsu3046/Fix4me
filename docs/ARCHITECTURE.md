@@ -14,7 +14,7 @@
   → 스냅샷 대조              기다리는 동안 문단이 바뀌었으면 쓰지 않음
   → TextDiff.edits          줄 수가 같으면 바뀐 줄만, 다르면 한 구간 (안 바뀐 줄의 서식·멘션 보존)
   → AXText.replace()        뒤에서부터. 줄 선택으로 위치를 맞춤 → **선택된 글 = 원문** 확인 → 쓰기(웹은 붙여넣기) → 글 전체가 예상과 같을 때만 성공
-  → HUD                     텍스트 아래 "N곳 고쳤어요 · 0.9초 · 않 → 안"
+  → HUD                     입력창 바깥의 한 줄 "✓ N곳 ⌃⌥Z" (1.5초, 마우스를 올리면 바뀐 내용을 펼침)
 ⌃⌥Z → 같은 입력창·같은 자리에 교정 결과가 그대로 있을 때만 원문으로 되돌림
 ```
 
@@ -42,7 +42,7 @@
 | `Shared/Sectioner.swift` | 규칙만으로 섹션 나누기: 줄 종류 → 경계 3단계 → 크기 맞추기, 참고 문맥(가까운 제목 + 앞 덩어리) |
 | `Fix4me/Core/TextScope.swift`, `TextDiff.swift`, `CorrectionParser.swift` | 순수 로직 (단위 테스트 대상) |
 | `Shared/CorrectionLevel.swift` | 교정 강도(교정·다듬기·다시 쓰기): 프롬프트 지시·길이 범위·저장 |
-| `Fix4me/UI/HUD.swift` | 포커스를 빼앗지 않는 플로팅 패널 |
+| `Fix4me/UI/HUD.swift`, `Core/HUDLayout.swift` | 포커스를 빼앗지 않는 알림. 입력창 위 → 아래 → 안쪽 구석 → 화면 구석 |
 | `Fix4me/UI/SettingsView.swift` | 권한 상태·키 저장·연결 테스트 |
 
 ## iPhone 교정 키보드

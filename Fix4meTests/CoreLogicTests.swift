@@ -147,6 +147,65 @@ final class IndicatorLayoutTests: XCTestCase {
     }
 }
 
+final class HUDLayoutTests: XCTestCase {
+    private let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    private let size = CGSize(width: 110, height: 26)
+
+    private func frame(_ field: CGRect?) -> CGRect { CGRect(origin: HUDLayout.place(size: size, field: field, screen: screen).origin, size: size) }
+
+    func testSitsAboveTheFieldAlignedRight() {
+        let field = CGRect(x: 100, y: 100, width: 400, height: 60), f = frame(field)
+        XCTAssertGreaterThanOrEqual(f.minY, field.maxY); XCTAssertEqual(f.maxX, field.maxX)
+        XCTAssertTrue(HUDLayout.place(size: size, field: field, screen: screen).growsUp)
+    }
+
+    func testChatFieldAtTheBottomIsNotCovered() {
+        let field = CGRect(x: 100, y: 2, width: 600, height: 40)
+        XCTAssertFalse(frame(field).intersects(field))
+    }
+
+    func testFieldAtTheTopPutsItBelow() {
+        let field = CGRect(x: 100, y: 700, width: 400, height: 98), p = HUDLayout.place(size: size, field: field, screen: screen)
+        XCTAssertLessThanOrEqual(p.origin.y + size.height, field.minY); XCTAssertFalse(p.growsUp)
+    }
+
+    func testFieldFillingTheScreenUsesTheBottomRightCorner() {
+        let f = frame(screen)
+        XCTAssertTrue(screen.contains(f)); XCTAssertGreaterThan(f.minX, 800); XCTAssertLessThan(f.maxY, 60)
+    }
+
+    func testUnknownOrAbsurdFieldUsesTheScreenCorner() {
+        for field in [nil, CGRect(x: 5000, y: 5000, width: 100, height: 100), CGRect(x: 10, y: 10, width: 1, height: 1)] as [CGRect?] {
+            let f = frame(field)
+            XCTAssertTrue(screen.contains(f)); XCTAssertGreaterThan(f.minX, 800); XCTAssertGreaterThan(f.minY, 700)
+        }
+    }
+
+    func testExpandingNeverCoversTheFieldWhenThereIsRoom() {
+        let big = CGSize(width: 380, height: 200)
+        for field in [CGRect(x: 100, y: 100, width: 400, height: 60), CGRect(x: 100, y: 700, width: 400, height: 98), CGRect(x: 2, y: 300, width: 200, height: 40)] {
+            let p = HUDLayout.place(size: size, field: field, screen: screen)
+            let e = HUDLayout.expanded(big, from: CGRect(origin: p.origin, size: size), growsUp: p.growsUp, screen: screen)
+            XCTAssertFalse(e.intersects(field), "\(field) \(e)"); XCTAssertTrue(screen.contains(e))
+        }
+    }
+
+    func testHoverExpandsOnlyAfterTheMouseMoves() {
+        let t = Date(timeIntervalSince1970: 0)
+        var h = HUDHover(now: t)
+        XCTAssertEqual(h.step(now: t + 0.1, inside: true, moved: false), .none, "마우스 밑에 떴을 뿐")
+        XCTAssertEqual(h.step(now: t + 1.6, inside: true, moved: false), .close)
+        h = HUDHover(now: t)
+        XCTAssertEqual(h.step(now: t + 1, inside: true, moved: true), .expand)
+        XCTAssertEqual(h.step(now: t + 9, inside: true, moved: true), .none, "올려 둔 동안 남는다")
+        XCTAssertEqual(h.step(now: t + 9.2, inside: false, moved: true), .none)
+        XCTAssertEqual(h.step(now: t + 9.5, inside: false, moved: true), .close)
+        h = HUDHover(now: t)
+        XCTAssertEqual(h.step(now: t + 1.4, inside: false, moved: true), .none)
+        XCTAssertEqual(h.step(now: t + 1.5, inside: false, moved: true), .close)
+    }
+}
+
 final class DictionaryTests: XCTestCase {
     func testParseTrimsDedupesAndSkipsBlank() {
         XCTAssertEqual(PersonalDictionary.parse(" 누리숲 \n\nacmeai\n누리숲\nACME"), ["누리숲", "acmeai", "ACME"])
