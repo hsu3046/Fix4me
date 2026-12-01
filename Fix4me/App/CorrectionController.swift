@@ -91,14 +91,14 @@ final class CorrectionController {
 
         let place = AXText.visibleFrame(field.element)
         let originals = targets.map { value.substring(with: $0) }
-        if originals.contains(where: { service.cached($0, level: level) == nil }) {
+        if originals.contains(where: { service.cachedSection($0, level: level, locked: { [precomputer] in precomputer.locked($0, in: field.element) }) == nil }) {
             hud.show(.working(level.workingTitle), near: place)
         }
 
         let started = ContinuousClock.now
         let corrected: [String]
         do {
-            corrected = try await correctAll(originals, ranges: targets, in: field.value, level: level)
+            corrected = try await correctAll(originals, ranges: targets, in: field.value, level: level, element: field.element)
         } catch {
             hud.show(.error(error.localizedDescription), near: place)
             return
@@ -174,6 +174,8 @@ final class CorrectionController {
             hud.show(.error("\(field.appName)에서 고칠 위치를 확인하지 못해 쓰지 않았어요"), near: place)
             return
         }
+        // 이 앱에서 고쳐 썼다 → 미리 교정이 쉬고 있었다면 다시 한다
+        if let id = NSRunningApplication(processIdentifier: field.pid)?.bundleIdentifier { AppRest.stored.used(id) }
         if applied.edits.count == edits.count, let now = AXText.currentValue(field.element) {
             precomputer.didWrite(now, before: field.value, processed: corrected, to: field.element)
         }
@@ -219,7 +221,7 @@ final class CorrectionController {
 
     /// 범위마다 교정 (캐시에 있으면 즉시, 진행 중이면 이어받음). 하나라도 실패하면 아무것도 쓰지 않는다.
     private func correctAll(
-        _ originals: [String], ranges: [NSRange], in value: String, level: CorrectionLevel
+        _ originals: [String], ranges: [NSRange], in value: String, level: CorrectionLevel, element: AXUIElement
     ) async throws -> [String] {
         var results = originals
         let width = 4 // 동시 요청 수
@@ -227,7 +229,11 @@ final class CorrectionController {
             let batch = Array(start..<min(start + width, originals.count))
             let tasks = batch.map { i in
                 let context = Sectioner.context(before: ranges[i], in: value)
-                return Task { try await service.correct(originals[i], level: level, before: context) }
+                // 미리 준비한 결과(이미 고친 문장 + 새로 쓴 부분)가 있으면 그것을, 없으면 섹션 통째로
+                if let ready = service.cachedSection(originals[i], level: level, locked: { [precomputer] in precomputer.locked($0, in: element) }) {
+                    return Task { () async throws -> String in ready }
+                }
+                return Task { try await service.correctSection(originals[i], level: level, before: context) }
             }
             for (i, task) in zip(batch, tasks) { results[i] = try await task.value }
         }

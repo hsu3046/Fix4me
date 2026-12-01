@@ -8,6 +8,8 @@ struct FieldMemory<ID> {
         var lastValue: String
         var lastChange: Date
         var ignored: Set<String> = []
+        /// 이미 고친 문장 — 미리 교정이 다시 보내지 않는다 (단축키·적용은 예외)
+        var locked: [String] = []
     }
 
     private let capacity: Int

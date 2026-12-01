@@ -31,7 +31,7 @@ You write to people in three languages, and every message costs you a second loo
 ## ✨ What It Does
 
 - **Fixes text where you type** — Tap `⌥` (Option) twice with your cursor in a text field; no copying, no extra window.
-- **Prepares fixes while you pause** — Moments after you stop typing, a correction is prepared in the background so the shortcut can apply it without waiting.
+- **Prepares fixes while you pause** — When you finish a sentence and pause, the section is corrected in the background so the shortcut can apply it without waiting. Sentences you already corrected aren't sent again, and apps where you never apply corrections are skipped automatically.
 - **Shows what will change** — A thin bar marks each section that can be improved. Hover to see the original struck through beside the new text.
 - **Lets you choose how far to go** — *Proofread* fixes mistakes, *Polish* smooths awkward wording, *Rewrite* restructures for clarity.
 - **Works in sections, not walls of text** — Headings, dividers, blank lines, lists and line-break habits are recognised by plain rules, so only the part you changed is sent.
@@ -65,7 +65,7 @@ Fix4me started as a personal tool. Please read this first.
 | Text access | macOS Accessibility API, clipboard paste as fallback |
 | Shortcuts | Carbon global hot keys |
 | Section detection | Rule-based, with Apple's NaturalLanguage for sentence boundaries |
-| Model | `anthropic/claude-haiku-5.5` through OpenRouter |
+| Model | `anthropic/claude-haiku-5.5` through OpenRouter — thinking off for Proofread/Polish, prompt caching |
 | Key storage | macOS Keychain |
 | Project | XcodeGen, XCTest, no third-party runtime dependencies |
 
@@ -128,7 +128,7 @@ Type with your usual keyboard, hold 🌐 and pick Fix4me. It reads the section a
 | Strength (교정 강도) | Off · Proofread · Polish · Rewrite (also on iPhone). *Off* sends nothing and changes nothing |
 | Scope (교정 범위) | Automatic · Section at cursor · All sections |
 | Shortcut (단축키) | Double-tap `⌥` or `⌃⌥F`; only the chosen one is active |
-| Background preparation (미리 교정) | On/off, bar on/off, excluded apps |
+| Background preparation (미리 교정) | On/off, bar on/off, excluded apps (or turn it off for the current app from the menu bar) |
 | Personal dictionary (개인 사전) | One word per line; never changed |
 | History (교정 기록) | Off by default; view or delete everything |
 
@@ -138,7 +138,7 @@ Type with your usual keyboard, hold 🌐 and pick Fix4me. It reads the section a
 
 **What is sent.** The section being corrected, the nearest heading, the preceding block (up to 300 characters), and your personal dictionary. Requests go directly from your Mac to OpenRouter; there is no Fix4me server and no analytics.
 
-**What background preparation skips**
+**What background preparation skips** (besides sentences you already corrected)
 
 - Password fields, and any time macOS secure input is active
 - Search fields, and browser address bars in the browsers it knows

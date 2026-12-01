@@ -5,6 +5,9 @@ import Foundation
 ///   --compare "글" [--before ..] [--after ..] [--dict "단어,단어"] [--level rewrite]
 ///   --evaluate 파일 [--level ..] [--repeat 3]     정해 둔 글로 채점
 ///   --evaluate-history [--repeat 1]          기록에서 거절한 교정이 또 나오는지 (기록의 글을 OpenRouter 로 다시 보낸다)
+///   --lab                                    판단기·생각 켬/끔 비용 실험 (기록의 글을 보낸다, 집계만 출력)
+///   --compare-sentences [--judge]            문장별 vs 섹션 통째 비교·블라인드 판정 (기록의 글을 보낸다)
+///   --cache-check                            강도별 지시문 길이와 캐시 적중
 @MainActor
 enum DevCommands {
     private static let args = CommandLine.arguments
@@ -16,6 +19,27 @@ enum DevCommands {
         if let text = option("--compare") { job = { await compare(text) } }
         else if let path = option("--evaluate") { job = { await evaluate(path) } }
         else if args.contains("--evaluate-history") { job = { await evaluateHistory() } }
+        else if args.contains("--compare-sentences") {
+            job = {
+                guard let key = Keychain.read(Keychain.openRouterAccount) else { print("키 없음"); return 1 }
+                if args.contains("--judge") { return await Lab.judgeSentences(key: key, count: 30) }
+                if let path = option("--out") { return await Lab.compareSentencesToFile(key: key, count: 30, path: path) }
+                return await Lab.compareSentences(key: key, count: 30)
+            }
+        }
+        else if args.contains("--cache-check") {
+            job = {
+                guard let key = Keychain.read(Keychain.openRouterAccount) else { print("키 없음"); return 1 }
+                return await Lab.cacheCheck(key: key)
+            }
+        }
+        else if args.contains("--lab") {
+            job = {
+                guard let key = Keychain.read(Keychain.openRouterAccount) else { print("키 없음"); return 1 }
+                let cases = (try? EvalCase.load(Data(contentsOf: URL(fileURLWithPath: option("--cases") ?? "eval/cases.jsonl")))) ?? []
+                return await Lab.run(key: key, cases: cases)
+            }
+        }
         else { job = nil }
         guard let job else { return }
         Task { exit(await job()) }

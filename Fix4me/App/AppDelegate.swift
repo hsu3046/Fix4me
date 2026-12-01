@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let history = HistoryStore()
     private lazy var doubleTap = DoubleTapMonitor { [weak self] in self?.controller.correctFocused() }
@@ -85,8 +85,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             choice.toolTip = tab.summary
         }
         menu.addItem(.separator())
+        appItem.target = self
+        menu.addItem(appItem)
+        appSeparator = .separator()
+        menu.addItem(appSeparator)
         menu.addItem(withTitle: "설정…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Fix4me 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.delegate = self
         item.menu = menu
         statusItem = item
         updateStatusIcon()
@@ -111,9 +116,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         settingsModel.hotKeysOK = ok
     }
 
+    private let appItem = NSMenuItem(title: "", action: #selector(toggleApp(_:)), keyEquivalent: "")
+    private var appSeparator = NSMenuItem.separator()
+    private var menuApp: (id: String, name: String)?
+
+    /// 메뉴를 열 때 앞에 있던 앱 (메뉴 막대를 눌러도 앞 앱은 그대로다): 그 앱만 미리 교정 끄기·켜기
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let app = NSWorkspace.shared.frontmostApplication
+        menuApp = app.flatMap { a in
+            guard let id = a.bundleIdentifier, a.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+            return (id, a.localizedName ?? id)
+        }
+        appItem.isHidden = menuApp == nil
+        appSeparator.isHidden = menuApp == nil
+        guard let (id, name) = menuApp else { return }
+        if Prefs.excluded.contains(id) { appItem.title = "\(name)에서 미리 교정 켜기" }
+        else if AppRest.stored.isResting(id) { appItem.title = "\(name): 고친 적이 없어 쉬는 중 — 다시 켜기" }
+        else { appItem.title = "\(name)에서 미리 교정 끄기" }
+    }
+
+    @objc private func toggleApp(_ sender: NSMenuItem) {
+        guard let (id, _) = menuApp else { return }
+        if Prefs.excluded.contains(id) { Prefs.excluded.removeAll { $0 == id } }
+        else if AppRest.stored.isResting(id) { AppRest.stored.used(id) }
+        else { Prefs.excluded.append(id) }
+        settingsModel.excluded = Prefs.excluded
+    }
+
     /// 메뉴가 열릴 때마다 지금 강도에 체크
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(selectTab(_:)) { item.state = LevelTab.all[item.tag] == settingsModel.tab ? .on : .off }
+        if item.action == #selector(toggleApp(_:)) { return settingsModel.isOn && Prefs.precompute }
         return true
     }
 

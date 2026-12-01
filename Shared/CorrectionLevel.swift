@@ -24,6 +24,9 @@ enum CorrectionLevel: String, CaseIterable, Identifiable, Sendable {
         store.save(level.rawValue, forKey: defaultsKey)
     }
 
+    /// 답하기 전에 생각하는지. 다시 쓰기만 (문장 구조를 바꾸며 뜻을 지켜야 해서). 나머지는 끄면 싸고 빠르다
+    var thinks: Bool { self == .rewrite }
+
     // MARK: - 화면 문구
 
     var title: String {

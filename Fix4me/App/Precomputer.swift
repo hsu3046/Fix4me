@@ -5,16 +5,9 @@ import OSLog
 @MainActor
 final class Precomputer {
     private static let interval: Duration = .milliseconds(300)
-    private static let idle: TimeInterval = 0.6
     private static let maxRequestsPerMinute = 30
     private static let maxParallel = 3
 
-    private struct Request: Equatable {
-        let value: String
-        let level: CorrectionLevel
-        let scope: ScopeMode
-        let dictionary: [String]
-    }
 
     private let service: CorrectionService
     private let indicator = IndicatorController()
@@ -23,7 +16,7 @@ final class Precomputer {
     private var lastNote = ""
     private var fields = FieldMemory<AXUIElement> { CFEqual($0, $1) }
     private var current: AXUIElement?      // 바로 앞 감시에서 보던 입력창
-    private var requested: Request?        // 같은 글·설정에 요청을 되풀이하지 않기 위해
+    private var attempted: Set<String> = []  // 한 번 보낸 문장은 (실패해도) 다시 보내지 않는다
     private var unreadableSince: [pid_t: Date] = [:]
     private var wokenHarder: Set<pid_t> = []
     private var woken: Set<pid_t> = []
@@ -69,8 +62,12 @@ final class Precomputer {
     /// - Parameters: before: 쓰기 전 글 (지켜본 적 없는 입력창의 기준), processed: 처리한 범위의 결과 글
     func didWrite(_ value: String, before: String, processed: [String], to element: AXUIElement) {
         let base = TextScope.baseline(baseline(for: element) ?? before, adding: processed)
-        fields[element] = .init(baseline: base, lastValue: value, lastChange: .now, ignored: fields[element]?.ignored ?? [])
-        requested = nil
+        // 고친(또는 되돌린) 문장은 잠근다: 미리 교정이 다시 보내지 않는다
+        let locked = (fields[element]?.locked ?? []) + processed.flatMap { text in
+            Sentences.split(text).map { (text as NSString).substring(with: $0.range) }
+        }
+        fields[element] = .init(baseline: base, lastValue: value, lastChange: .now, ignored: fields[element]?.ignored ?? [],
+                                locked: Array(locked.suffix(200)))
         indicator.hide()
     }
 
@@ -82,6 +79,10 @@ final class Precomputer {
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
               !Prefs.excluded.contains(app.bundleIdentifier ?? "") else { return reset() }
         let id = app.bundleIdentifier ?? "?"
+        guard !AppRest.stored.isResting(id) else {
+            note("고친 적이 없어 쉬는 중", app: id)
+            return reset()
+        }
         // 입력하기 전에 깨워 둔다 (늦게 깨우면 그동안 쓴 글을 원래 있던 글로 본다)
         if woken.insert(app.processIdentifier).inserted { AXText.wake(app) }
         let field: FocusedText
@@ -111,6 +112,7 @@ final class Precomputer {
             if change != .edited {
                 state.baseline = field.value
                 state.ignored = []
+                state.locked = []
                 if change == .replaced { note("다른 글이 들어옴", app: id) }
             }
             state.lastValue = field.value
@@ -119,9 +121,15 @@ final class Precomputer {
             indicator.hide()
             return
         }
-        guard Date.now.timeIntervalSince(state.lastChange) >= Self.idle else { return indicator.hide() }
+        let idle = Date.now.timeIntervalSince(state.lastChange)
+        guard idle >= SentencePlan.completeIdle else { return indicator.hide() }
 
         let level = CorrectionLevel.current, scope = Prefs.scope
+        // 다시 쓰기는 섹션 전체를 생각하며 고치므로 미리 하지 않는다 (단축키로만)
+        guard !level.thinks else {
+            note("다시 쓰기는 단축키로만", app: id)
+            return indicator.hide()
+        }
         // 선택 영역은 미리 교정하지 않는다 (커서 위치만 사용)
         let targets = TextScope.precomputePlan(
             in: field.value, cursor: field.selection.location, mode: scope, level: level, baseline: state.baseline
@@ -131,12 +139,23 @@ final class Precomputer {
             return indicator.hide()
         }
 
-        let request = Request(value: field.value, level: level, scope: scope, dictionary: Prefs.dictionary)
-        if requested != request {
-            requested = request
-            // 방금 보낸 요청은 다음 감시부터 진행 중으로 보인다
-            if send(targets, in: field.value, level: level) { return note("요청 보냄", app: id) }
+        // 섹션마다 아직 고치지 않은 덩어리를 통째로. 끝난 문장으로 끝나면 1.2초, 쓰는 중인 조각이면 3초 멈추면 보낸다.
+        let ns = field.value as NSString
+        var jobs: [(text: String, context: String)] = []
+        for section in targets {
+            let text = ns.substring(with: section)
+            guard PrecomputeFilter.isWorthChecking(text) else { continue }
+            let sectionContext = Sectioner.context(before: section, in: field.value)
+            for unit in CorrectionService.units(of: text, locked: { locked($0, in: field.element) }) {
+                let part = (text as NSString).substring(with: unit.range)
+                guard idle >= (unit.isComplete ? SentencePlan.completeIdle : SentencePlan.tailIdle), CorrectionService.isWorthSending(part),
+                      !attempted.contains(Self.attemptKey(part, level)), service.cached(part, level: level) == nil,
+                      !service.isInFlight(part, level: level) else { continue }
+                jobs.append((part, CorrectionService.context(before: unit.range, in: text, sectionBefore: sectionContext)))
+            }
         }
+        // 방금 보낸 요청은 다음 감시부터 진행 중으로 보인다
+        if send(jobs, level: level, app: id) { return note("요청 보냄 \(jobs.count)문장", app: id) }
         showIndicator(targets, field: field, level: level, app: id)
     }
 
@@ -146,7 +165,7 @@ final class Precomputer {
         current = nil
         if !Self.isOn {   // 끄면 기억한 글도 버린다 → 끈 동안 쓴 글은 다시 켜도 보내지 않는다
             fields.removeAll()
-            requested = nil
+            attempted = []
         }
         indicator.hide()
     }
@@ -163,25 +182,31 @@ final class Precomputer {
 
     // MARK: - 요청
 
+    private static func attemptKey(_ text: String, _ level: CorrectionLevel) -> String { level.rawValue + "\n" + text }
+
+    /// 이미 고친 문장인지 (조금 손본 것 포함) — 미리 교정이 다시 보내지 않는다
+    func locked(_ sentence: String, in element: AXUIElement) -> Bool {
+        guard var state = fields[element] else { return false }
+        if state.locked.contains(sentence) { return true }
+        guard state.locked.contains(where: { Sentences.isEdit(sentence, of: $0) }) else { return false }
+        state.locked.append(sentence)   // 손본 결과도 잠가 다음 손질도 알아본다
+        fields[element] = state
+        return true
+    }
+
     /// 새로 보낸 것이 있으면 true
-    private func send(_ targets: [NSRange], in value: String, level: CorrectionLevel) -> Bool {
-        guard Date.now >= pausedUntil else { return false }
-        let ns = value as NSString
-        let pending = targets.filter { r in
-            let text = ns.substring(with: r)
-            return PrecomputeFilter.isWorthChecking(text)
-                && service.cached(text, level: level) == nil && !service.isInFlight(text, level: level)
-        }
-        guard !pending.isEmpty else { return false }
+    private func send(_ jobs: [(text: String, context: String)], level: CorrectionLevel, app: String) -> Bool {
+        guard Date.now >= pausedUntil, !jobs.isEmpty else { return false }
+        for job in jobs { attempted.insert(Self.attemptKey(job.text, level)) }
+        AppRest.stored.sent(app, count: jobs.count)
+        if attempted.count > 3000 { attempted = [] }
         Task {
             // 한꺼번에 많이 보내지 않도록 묶음으로 나눈다
-            for start in stride(from: 0, to: pending.count, by: Self.maxParallel) {
-                let batch = pending[start..<min(start + Self.maxParallel, pending.count)]
+            for start in stride(from: 0, to: jobs.count, by: Self.maxParallel) {
+                let batch = jobs[start..<min(start + Self.maxParallel, jobs.count)]
                 await withTaskGroup(of: Void.self) { group in
-                    for r in batch where takeQuota(CorrectionPipeline.stages(for: level).count) {
-                        let text = ns.substring(with: r)
-                        let context = Sectioner.context(before: r, in: value)
-                        group.addTask { await self.request(text, level: level, context: context) }
+                    for job in batch where takeQuota(1) {
+                        group.addTask { await self.request(job.text, level: level, context: job.context) }
                     }
                 }
                 guard Date.now >= pausedUntil, Self.isOn else { return }
@@ -227,11 +252,11 @@ final class Precomputer {
         var items: [IndicatorController.Item] = [], waiting: [NSRect?] = []
         for r in targets {
             let text = ns.substring(with: r)
-            let best = CorrectionPipeline.best(for: text, level: level) { service.cached(text, level: $0) }
-            if let best, !isIgnored(text, level: best.level, in: field.element) {
-                items.append(.init(range: r, original: text, corrected: best.corrected, level: best.level,
-                                   isFinal: best.level == level, rect: AXText.sectionRect(r, in: field)))
-            } else if best == nil, service.cached(text, level: level) == nil, service.isInFlight(text, level: level) {
+            let ready = service.cachedSection(text, level: level) { locked($0, in: field.element) }
+            if let ready, ready != text, !isIgnored(text, level: level, in: field.element) {
+                items.append(.init(range: r, original: text, corrected: ready, level: level,
+                                   isFinal: true, rect: AXText.sectionRect(r, in: field)))
+            } else if ready == nil, service.isSectionInFlight(text, level: level) { locked($0, in: field.element) } {
                 waiting.append(AXText.sectionRect(r, in: field))
             }
         }
@@ -245,7 +270,7 @@ final class Precomputer {
         } else {
             let texts = targets.map { ns.substring(with: $0) }
             if texts.allSatisfy({ !PrecomputeFilter.isWorthChecking($0) }) { note("보내지 않는 글(짧거나 키·주소처럼 보임)", app: app) }
-            else if texts.allSatisfy({ service.cached($0, level: level) != nil }) { note("고칠 곳 없음 또는 무시함", app: app) }
+            else if texts.allSatisfy({ service.cachedSection($0, level: level) { s in locked(s, in: field.element) } != nil }) { note("고칠 곳 없음 또는 무시함", app: app) }
             else { note("교정 결과 없음(실패·한도)", app: app) }
         }
         indicator.update(.init(items: items, waiting: waiting, visible: visible, caret: caret, level: level))

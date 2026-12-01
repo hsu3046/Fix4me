@@ -28,8 +28,9 @@
 | `Fix4me/Core/DoubleTap.swift` | ⌥ 두 번 누르기 판정(순수 로직)과 시스템 전체 감시 (키를 가로채지 않음) |
 | `Fix4me/Core/HotKeyCenter.swift` | Carbon `RegisterEventHotKey` 래퍼 |
 | `Shared/OpenRouterClient.swift` | 교정 요청 1회, 오류 원문(status·metadata.raw) 보존 |
-| `Fix4me/App/Precomputer.swift` | 미리 교정: 0.3초마다 감시, 0.6초 멈추면 요청, 표시 (분당 30건 상한, 오류 시 쉼) |
-| `Fix4me/App/CorrectionService.swift`, `Core/CorrectionCache.swift` | 결과 캐시(메모리, 300개)와 진행 중 요청 공유 |
+| `Fix4me/App/Precomputer.swift` | 미리 교정: 0.3초마다 감시. 끝난 문장으로 끝나면 1.2초, 쓰는 중이면 3초 멈춘 뒤 섹션(이미 고친 문장은 빼고)을 통째로 보냄. 다시 쓰기는 미리 안 함. 분당 30건 상한 |
+| `Shared/Sentences.swift`, `Fix4me/Core/AppRest.swift` | 문장 나누기(보내는 때·고친 문장 잠금), 고친 적 없는 앱은 저절로 쉬기(요청 30번) |
+| `Fix4me/App/CorrectionService.swift`, `Shared/CorrectionCache.swift` | 결과 캐시(메모리, 600개)와 진행 중 요청 공유, 잠근 문장을 뺀 덩어리 단위 |
 | `Shared/CorrectionPipeline.swift` | 강도별 호출 순서. 다시 쓰기는 교정 → 다시 쓰기 (교정 결과는 캐시 공유, 분당 상한에는 2건으로 셈) |
 | `Fix4me/UI/Indicator.swift`, `DiffText.swift`, `Core/IndicatorLayout.swift` | 고칠 문단 왼쪽 막대(위치를 모르면 모서리 배지), 롤오버 미리보기(원문 취소선 + 고친 글, 적용/무시) |
 | `Shared/PersonalDictionary.swift` | 개인 사전: 프롬프트 지시 + 어긴 줄은 원문으로 |
@@ -94,6 +95,9 @@ dist/Fix4me.app/Contents/MacOS/Fix4me --compare "비교할 문장"   # 세 강�
 dist/Fix4me.app/Contents/MacOS/Fix4me --sections 파일               # LLM 없이 섹션 경계만 출력 (개발용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --evaluate eval/cases.jsonl --repeat 2   # 정해 둔 글로 채점
 dist/Fix4me.app/Contents/MacOS/Fix4me --evaluate-history                      # 거절한 교정이 또 나오는지 (기록의 글을 다시 전송)
+dist/Fix4me.app/Contents/MacOS/Fix4me --cache-check                           # 강도별 지시문 토큰과 캐시 적중
+dist/Fix4me.app/Contents/MacOS/Fix4me --lab / --compare-sentences --judge     # 비용·판단기·문장별 실험 (기록의 글을 전송, 집계만)
+/usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "usage"'   # 요청별 토큰·캐시 (글 없음)
 ```
 
 - `Fix4me.xcodeproj` 는 `project.yml` 에서 생성 (커밋 안 함).
