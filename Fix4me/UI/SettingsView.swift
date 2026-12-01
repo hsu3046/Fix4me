@@ -193,7 +193,6 @@ struct SettingsView: View {
                     .disabled(!model.precompute)
                     .popover(isPresented: $showingExcluded, arrowEdge: .trailing) { excludedApps }
             }
-            note("누르지 않은 글도 OpenRouter 로 보내요. 비밀번호·검색창·주소창은 빼요.")
         }
     }
 
