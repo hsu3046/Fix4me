@@ -127,7 +127,10 @@ struct OpenRouterClient: Sendable {
             throw CorrectionError.network(error.localizedDescription)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 200 { Self.logUsage(data, level: level, seconds: Date().timeIntervalSince(started)) }
+        if status == 200, let usage = Self.parseUsage(data, level: level, seconds: Date().timeIntervalSince(started)) {
+            Self.logUsage(usage)
+            await UsageSink.shared.report(usage)
+        }
         guard status == 200 else {
             throw CorrectionError.http(status: status, message: Self.errorMessage(from: data))
         }
@@ -170,15 +173,21 @@ struct OpenRouterClient: Sendable {
         return body
     }
 
-    /// 요청마다 토큰 수만 기록한다 (글 내용 없음). 비용 계산용:
-    ///   /usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "usage"'
-    static func logUsage(_ data: Data, level: CorrectionLevel, seconds: Double) {
+    /// 응답의 토큰 수 (글 내용 없음)
+    static func parseUsage(_ data: Data, level: CorrectionLevel, seconds: Double) -> UsageRecord? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let u = root["usage"] as? [String: Any] else { return }
+              let u = root["usage"] as? [String: Any] else { return nil }
         let prompt = u["prompt_tokens_details"] as? [String: Any] ?? [:], out = u["completion_tokens_details"] as? [String: Any] ?? [:]
-        let line = "level=\(level.rawValue) in=\(u["prompt_tokens"] as? Int ?? -1) cached=\(prompt["cached_tokens"] as? Int ?? 0) "
-            + "write=\(prompt["cache_write_tokens"] as? Int ?? 0) out=\(u["completion_tokens"] as? Int ?? -1) "
-            + "think=\(out["reasoning_tokens"] as? Int ?? 0) s=\(String(format: "%.2f", seconds))"
+        return UsageRecord(level: level, input: u["prompt_tokens"] as? Int ?? 0, cached: prompt["cached_tokens"] as? Int ?? 0,
+                           written: prompt["cache_write_tokens"] as? Int ?? 0, output: u["completion_tokens"] as? Int ?? 0,
+                           thinking: out["reasoning_tokens"] as? Int ?? 0, seconds: seconds)
+    }
+
+    /// 요청마다 토큰 수만 시스템 기록에 (하루쯤 보관):
+    ///   /usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "usage"'
+    static func logUsage(_ r: UsageRecord) {
+        let line = "level=\(r.level.rawValue) in=\(r.input) cached=\(r.cached) write=\(r.written) out=\(r.output) "
+            + "think=\(r.thinking) s=\(String(format: "%.2f", r.seconds))"
         usageLog.notice("\(line, privacy: .public)")
     }
 

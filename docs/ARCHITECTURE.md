@@ -40,6 +40,7 @@
 | `Shared/CorrectionPipeline.swift` | 강도별 호출 순서. 다시 쓰기는 교정 → 다시 쓰기 (교정 결과는 캐시 공유, 분당 상한에는 2건으로 셈) |
 | `Fix4me/UI/Indicator.swift`, `DiffText.swift`, `Core/IndicatorLayout.swift` | 고칠 문단 왼쪽 막대(위치를 모르면 모서리 배지), 롤오버 미리보기(원문 취소선 + 고친 글, 적용/무시) |
 | `Shared/PersonalDictionary.swift` | 개인 사전: 프롬프트 지시 + 어긴 줄은 원문으로 |
+| `Shared/Usage.swift`, `Fix4me/Core/UsageLedger.swift` | 요청별 토큰(시스템 기록, 하루쯤) + 날짜별 합계 `usage.json`(요청·미리 교정·적용·캐시·추정 비용, 글 없음, 600) |
 | `Fix4me/Core/History.swift`, `UI/HistoryView.swift` | 교정 기록(기본 꺼짐, 이 Mac 에만, 30일)과 보기 창 |
 | `Fix4me/Core/Evaluation.swift`, `App/DevCommands.swift`, `eval/cases.jsonl` | 채점 기준과 개발용 명령줄 |
 | `Fix4me/Core/FieldMemory.swift` | 최근 입력창 20개의 상태(메모리 전용)와 사용자의 입력/다른 글이 들어옴 구별 |
@@ -101,6 +102,7 @@ dist/Fix4me.app/Contents/MacOS/Fix4me --compare "비교할 문장"   # 세 강�
 dist/Fix4me.app/Contents/MacOS/Fix4me --sections 파일               # LLM 없이 섹션 경계만 출력 (개발용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --evaluate eval/cases.jsonl --repeat 2   # 정해 둔 글로 채점
 dist/Fix4me.app/Contents/MacOS/Fix4me --evaluate-history                      # 거절한 교정이 또 나오는지 (기록의 글을 다시 전송)
+dist/Fix4me.app/Contents/MacOS/Fix4me --usage                                 # 날짜별 사용량 합계 (요청·미리 교정·적용·캐시·추정 비용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --cache-check                           # 강도별 지시문 토큰과 캐시 적중
 dist/Fix4me.app/Contents/MacOS/Fix4me --lab / --compare-sentences --judge     # 비용·판단기·문장별 실험 (기록의 글을 전송, 집계만)
 /usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "usage"'   # 요청별 토큰·캐시 (글 없음)

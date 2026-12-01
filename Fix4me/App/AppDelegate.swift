@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 단위 테스트 호스트로 뜰 때는 메뉴·단축키를 만들지 않는다
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        UsageSink.shared.handler = { UsageLedger.shared.add($0) }   // 날짜별 사용량 합계 (글 내용 없음)
 
         setUpMainMenu()
         setUpStatusItem()

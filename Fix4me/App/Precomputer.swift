@@ -199,6 +199,7 @@ final class Precomputer {
         guard Date.now >= pausedUntil, !jobs.isEmpty else { return false }
         for job in jobs { attempted.insert(Self.attemptKey(job.text, level)) }
         AppRest.stored.sent(app, count: jobs.count)
+        UsageLedger.shared.precompute(jobs.count)
         if attempted.count > 3000 { attempted = [] }
         Task {
             // 한꺼번에 많이 보내지 않도록 묶음으로 나눈다

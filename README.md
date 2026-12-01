@@ -150,7 +150,7 @@ Type with your usual keyboard, hold 🌐 and pick Fix4me. It reads the section a
 
 These are heuristics, not guarantees. Pressing the shortcut sends the text regardless of the filters, except in password fields. Turn background preparation off if you work with confidential text.
 
-**What is stored.** Your key in the Keychain, your settings, and, only if you enable history, corrections in `~/Library/Application Support/Fix4me/`, readable only by your account. The system log records token counts per request, never the text.
+**What is stored.** Your key in the Keychain, your settings, and, only if you enable history, corrections in `~/Library/Application Support/Fix4me/`, readable only by your account. The system log records token counts per request, and `usage.json` in the same folder keeps daily totals (requests, tokens, cache hits, estimated cost). Neither contains text.
 
 ---
 
@@ -189,6 +189,7 @@ $B --sections notes.md                          # show section boundaries, no AI
 $B --compare "I has a apple."                   # compare the three strengths
 $B --evaluate eval/cases.jsonl --repeat 2       # score against fixed cases
 $B --evaluate-history                           # re-send rejected corrections
+$B --usage                                      # daily totals: requests, background sends, applied, cache, cost
 $B --cache-check                                # prompt length per strength and cache hits
 $B --lab                                        # cost and "check first" experiments on your history
 $B --compare-sentences --judge                  # sentence-by-sentence vs whole section, blind judge

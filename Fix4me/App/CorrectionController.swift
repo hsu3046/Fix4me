@@ -176,6 +176,7 @@ final class CorrectionController {
         }
         // 이 앱에서 고쳐 썼다 → 미리 교정이 쉬고 있었다면 다시 한다
         if let id = NSRunningApplication(processIdentifier: field.pid)?.bundleIdentifier { AppRest.stored.used(id) }
+        UsageLedger.shared.applied()
         if applied.edits.count == edits.count, let now = AXText.currentValue(field.element) {
             precomputer.didWrite(now, before: field.value, processed: corrected, to: field.element)
         }

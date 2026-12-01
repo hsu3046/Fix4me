@@ -8,6 +8,7 @@ import Foundation
 ///   --lab                                    판단기·생각 켬/끔 비용 실험 (기록의 글을 보낸다, 집계만 출력)
 ///   --compare-sentences [--judge]            문장별 vs 섹션 통째 비교·블라인드 판정 (기록의 글을 보낸다)
 ///   --cache-check                            강도별 지시문 길이와 캐시 적중
+///   --usage                                  날짜별 사용량 합계 (usage.json)
 @MainActor
 enum DevCommands {
     private static let args = CommandLine.arguments
@@ -15,6 +16,7 @@ enum DevCommands {
     /// 개발용 명령이면 실행하고 돌아오지 않는다. 아니면 그냥 돌아온다.
     static func runIfRequested() {
         if let path = option("--sections") { sections(path); exit(0) }
+        if args.contains("--usage") { print(UsageLedger.shared.table()); exit(0) }
         let job: (() async -> Int32)?
         if let text = option("--compare") { job = { await compare(text) } }
         else if let path = option("--evaluate") { job = { await evaluate(path) } }

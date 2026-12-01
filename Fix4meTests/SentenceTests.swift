@@ -142,3 +142,24 @@ final class RequestBodyTests: XCTestCase {
         XCTAssertEqual(((plain["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]])?.count, 1)
     }
 }
+
+@MainActor
+final class UsageLedgerTests: XCTestCase {
+    func testDailyTotalsAndCostSurviveReload() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "fix4me-usage-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let day1 = Date(timeIntervalSince1970: 1_800_000_000), day2 = day1.addingTimeInterval(86_400)
+        let ledger = UsageLedger(url: url)
+        let r = UsageRecord(level: .polish, input: 1000, cached: 900, written: 0, output: 100, thinking: 0, seconds: 1)
+        ledger.add(r, on: day1); ledger.add(r, on: day1); ledger.precompute(3, on: day1); ledger.applied(on: day1)
+        ledger.add(UsageRecord(level: .rewrite, input: 1000, cached: 0, written: 900, output: 50, thinking: 20, seconds: 2), on: day2)
+        let reloaded = UsageLedger(url: url)
+        let d1 = try XCTUnwrap(reloaded.days[UsageLedger.key(day1)])
+        XCTAssertEqual(d1.requests, 2); XCTAssertEqual(d1.precompute, 3); XCTAssertEqual(d1.applied, 1); XCTAssertEqual(d1.byLevel, ["polish": 2])
+        // (100×0.10 + 900×0.01 + 100×0.50) × 2 / 1e6
+        XCTAssertEqual(d1.estimatedCost, 0.000138, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(reloaded.days[UsageLedger.key(day2)]).estimatedCost, (100 * 0.10 + 900 * 0.125 + 50 * 0.50) / 1e6, accuracy: 1e-12)
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertEqual((attrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    }
+}
