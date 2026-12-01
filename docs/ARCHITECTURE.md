@@ -8,14 +8,20 @@
 ⌥ 두 번 (두 번째를 뗄 때) 또는 ⌃⌥F (Carbon 전역 단축키) — 설정에서 고른 하나만 동작
   → AXText.focused()        앞 앱의 포커스 요소·값·선택 범위 (Chrome/Electron 은 접근성 트리 강제 활성화 후 재시도)
   → TextScope.plan()        선택 영역 우선. 자동 = 바뀐 섹션(최대 8개), 없으면 커서 섹션 / 커서 섹션 / 모든 섹션
-  → CorrectionService       캐시 적중이면 즉시, 미리 교정이 보내 둔 요청이면 이어받음
-  → OpenRouterClient        anthropic/claude-haiku-5.5, 설정의 교정 강도별 프롬프트, provider.sort=latency, {"corrected": ...} JSON
+  → CorrectionService       미리 준비한 결과(이미 고친 문장 + 새로 쓴 부분)가 있으면 즉시, 보내 둔 요청이면 이어받음, 없으면 섹션 통째로
+  → OpenRouterClient        anthropic/claude-haiku-5.5 (BYOK), 강도별 지시문(캐시, 512토큰 이상) + 사전(캐시 밖),
+                            생각 단계는 다시 쓰기만, provider.sort=latency, session_id, {"corrected": ...} JSON, 요청별 토큰 기록
   → CorrectionParser        JSON 추출 + 길이 비율로 "대답/번역" 응답 차단
   → 스냅샷 대조              기다리는 동안 문단이 바뀌었으면 쓰지 않음
   → TextDiff.edits          줄 수가 같으면 바뀐 줄만, 다르면 한 구간 (안 바뀐 줄의 서식·멘션 보존)
   → AXText.replace()        뒤에서부터. 줄 선택으로 위치를 맞춤 → **선택된 글 = 원문** 확인 → 쓰기(웹은 붙여넣기) → 글 전체가 예상과 같을 때만 성공
   → HUD                     입력창 바깥의 한 줄 "✓ N곳 ⌃⌥Z" (1.5초, 마우스를 올리면 바뀐 내용을 펼침)
 ⌃⌥Z → 같은 입력창·같은 자리에 교정 결과가 그대로 있을 때만 원문으로 되돌림
+
+미리 교정 (0.3초마다 감시)
+  → 바뀐 섹션에서 이미 고친 문장(잠금)을 뺀 덩어리
+  → 끝난 문장으로 끝나면 1.2초, 쓰는 중이면 3초 멈춘 뒤 덩어리를 통째로 전송 (다시 쓰기는 미리 안 함)
+  → 모든 덩어리가 준비되면 왼쪽 막대 · 고친 적 없는 앱은 요청 30번 뒤 쉼 · 제외 앱·꺼짐이면 아무것도 안 보냄
 ```
 
 ## 파일
@@ -107,8 +113,9 @@ dist/Fix4me.app/Contents/MacOS/Fix4me --lab / --compare-sentences --judge     # 
 
 ## 다음 단계
 
-1. 앱별 쓰기 방식 기억 (AX 직접 쓰기가 안 되는 앱은 처음부터 붙여넣기)
-2. iPhone 실기기 확인 (읽는 속도, 앱별 동작)
+1. 비용 절감의 실제 효과 확인 (`usage` 기록: 요청 수·캐시 적중·적용률)
+2. 앱별 쓰기 방식 기억 (AX 직접 쓰기가 안 되는 앱은 처음부터 붙여넣기)
+3. iPhone 실기기 확인 (읽는 속도, 앱별 동작)
 
 ## 미리 교정 규칙
 

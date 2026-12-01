@@ -150,23 +150,25 @@ Type with your usual keyboard, hold 🌐 and pick Fix4me. It reads the section a
 
 These are heuristics, not guarantees. Pressing the shortcut sends the text regardless of the filters, except in password fields. Turn background preparation off if you work with confidential text.
 
-**What is stored.** Your key in the Keychain, your settings, and, only if you enable history, corrections in `~/Library/Application Support/Fix4me/`, readable only by your account.
+**What is stored.** Your key in the Keychain, your settings, and, only if you enable history, corrections in `~/Library/Application Support/Fix4me/`, readable only by your account. The system log records token counts per request, never the text.
 
 ---
 
 ## 🧭 How It Works
 
 ```
-typing pauses ─► read focused field ─► split into sections (rules, no AI)
-                                             │
-                           only changed sections, filtered
-                                             ▼
-                                   OpenRouter (cached) ─► bar + preview
+sentence ends + pause ─► read focused field ─► split into sections (rules, no AI)
+                                                     │
+                    only changed sections, minus sentences already corrected
+                                                     ▼
+                      OpenRouter (prompt cache, no thinking) ─► bar + preview
                                              │
 ⌥⌥ or Apply  ─► is the text still the same? ─► write only the changed lines ─► verify
 ```
 
 - **Sections** use three boundary strengths. Dividers, headings, two blank lines and skipped blocks always split; a single blank line or a list edge usually does; a single line break does only when that text uses line breaks as paragraphs.
+- **Background requests are kept small.** A section is sent only after a sentence ends and you pause (1.2 s), or after a longer pause (3 s) mid-sentence. Proofread and Polish answer without a thinking step, which was 63% cheaper and about twice as fast with the same scores on the evaluation set; Rewrite keeps it. The fixed instructions are prompt-cached. In one day of logs, 91% of the old background requests were never used; the change is estimated to cut cost per message by about 89%.
+- **Whole sections, not single sentences.** Correcting sentence by sentence was cheaper but read worse: in a blind comparison on 30 real messages, whole-section edits won 17 to 6.
 - **Rewrite runs in two steps** (proofread, then rewrite). In one step, a typo of "didn't fix" became "completely fixed" in 9 of 14 tries on one test sentence; in two steps, 0 of 14.
 - **Writing** never trusts positions alone: it selects the text, checks that the selection is exactly the original, and only then replaces it. If it can't confirm the place, nothing is written. If the result isn't what was expected, it tells you to press `⌘Z`. Pasting restores your clipboard afterwards.
 
@@ -187,9 +189,13 @@ $B --sections notes.md                          # show section boundaries, no AI
 $B --compare "I has a apple."                   # compare the three strengths
 $B --evaluate eval/cases.jsonl --repeat 2       # score against fixed cases
 $B --evaluate-history                           # re-send rejected corrections
+$B --cache-check                                # prompt length per strength and cache hits
+$B --lab                                        # cost and "check first" experiments on your history
+$B --compare-sentences --judge                  # sentence-by-sentence vs whole section, blind judge
+/usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "usage"'   # tokens per request
 ```
 
-Language model output varies, so `--evaluate` reports counts rather than pass or fail. A baseline on 25 November 2026, with each case run twice: Proofread 38/38, Polish 37/38, Rewrite 30/32. Both *Rewrite* misses were an overly strict rule that has since been relaxed. The cases are few and short; treat this as a smoke test, not a benchmark.
+Language model output varies, so `--evaluate` reports counts rather than pass or fail. A baseline on 25 November 2026, with each case run twice: Proofread 38/38, Polish 37/38, Rewrite 30/32. Both *Rewrite* misses were an overly strict rule that has since been relaxed. On 1 December 2026, with thinking off for Proofread and Polish, three runs: Proofread 55/57 (both misses were 이번주 spacing), Polish 57/57, Rewrite 48/48. The cases are few and short; treat this as a smoke test, not a benchmark. `--lab` and `--compare-sentences` send your saved history to OpenRouter and print only totals.
 
 ---
 
@@ -217,7 +223,7 @@ Language model output varies, so `--evaluate` reports counts rather than pass or
 - Used so far mainly in TextEdit, Slack and web text boxes. Other apps, and editors such as Google Docs, may not expose their text.
 - Many web editors don't report blank lines, so blank lines don't separate sections there.
 - Editors that use a separate field for each block may look like one section per block.
-- *Polish* has turned `12/05` into `December 5`, guessing the date order.
+- *Polish* once turned `12/05` into `December 5`. The instructions now say to keep date formats; not yet checked widely.
 - *Rewrite* can add small words or shift nuance.
 - A field's formatting inside a changed line may be lost.
 - The iPhone keyboard has had little real-world use so far. It moves the cursor briefly to read the text, which takes about half a second.
@@ -228,7 +234,7 @@ Language model output varies, so `--evaluate` reports counts rather than pass or
 
 - [x] iPhone keyboard
 - [ ] Letter keys in the iPhone keyboard (Korean and English), so no switching is needed
-- [ ] Faster corrections, measured against the evaluation set
+- [x] Cheaper, faster background corrections (thinking off, prompt cache, fewer requests)
 - [ ] Remember the preferred strength for each app
 - [ ] Protect dates and numbers in Polish and Rewrite
 - [ ] English and Japanese interface
