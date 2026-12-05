@@ -9,16 +9,18 @@ final class PasteCorrectorTests: XCTestCase {
     private var reverted: [UUID] = []
 
     /// 가짜 교정: "않 " → "안 ", "되요" → "돼요"
-    private func make(
-        level: CorrectionLevel = .proofread, fail: Error? = nil
-    ) -> PasteCorrector {
+    private let defaults = UserDefaults(suiteName: "PasteCorrectorTests")!
+
+    override func setUp() { defaults.removePersistentDomain(forName: "PasteCorrectorTests") }
+
+    private func make(fail: Error? = nil) -> PasteCorrector {
         PasteCorrector(
             call: { [unowned self] text, level, _ in
                 sent.append((text, level))
                 if let fail { throw fail }
                 return text.replacingOccurrences(of: "않 ", with: "안 ").replacingOccurrences(of: "되요", with: "돼요")
             },
-            level: { level },
+            defaults: defaults,
             copy: { [unowned self] in copied.append($0) },
             record: { [unowned self] original, corrected, _ in recorded.append((original, corrected)); return UUID() },
             revert: { [unowned self] in reverted.append($0) }
@@ -28,7 +30,7 @@ final class PasteCorrectorTests: XCTestCase {
     func testPasteCorrectsCopiesAndHighlights() async {
         let paste = make()
         paste.edited("그건 않 되요.")
-        await paste.correct()
+        await paste.correct(.proofread)
         XCTAssertEqual(paste.text, "그건 안 돼요.")
         XCTAssertEqual(copied, ["그건 안 돼요."])
         XCTAssertEqual(paste.original, "그건 않 되요.")
@@ -42,7 +44,7 @@ final class PasteCorrectorTests: XCTestCase {
     func testNothingToFixDoesNotTouchTheClipboard() async {
         let paste = make()
         paste.edited("이미 맞는 문장이에요.")
-        await paste.correct()
+        await paste.correct(.proofread)
         XCTAssertEqual(paste.status, .unchanged)
         XCTAssertEqual(copied, [])
         XCTAssertNil(paste.original)
@@ -52,7 +54,7 @@ final class PasteCorrectorTests: XCTestCase {
     func testRestorePutsOriginalBackInBoxAndClipboard() async {
         let paste = make()
         paste.edited("그건 않 되요.")
-        await paste.correct()
+        await paste.correct(.proofread)
         paste.restore()
         XCTAssertEqual(paste.text, "그건 않 되요.")
         XCTAssertEqual(copied.last, "그건 않 되요.")
@@ -65,7 +67,7 @@ final class PasteCorrectorTests: XCTestCase {
     func testFailureKeepsTextAndClipboard() async {
         let paste = make(fail: CorrectionError.missingKey)
         paste.edited("그건 않 되요.")
-        await paste.correct()
+        await paste.correct(.proofread)
         XCTAssertEqual(paste.text, "그건 않 되요.")
         XCTAssertEqual(copied, [])
         XCTAssertEqual(paste.status, .failed(CorrectionError.missingKey.localizedDescription))
@@ -74,9 +76,9 @@ final class PasteCorrectorTests: XCTestCase {
     func testSecretsAndTooLongTextAreNotSent() async {
         let paste = make()
         paste.edited("키는 sk-or-v1-0123456789abcdef0123456789 입니다")
-        await paste.correct()
+        await paste.correct(.proofread)
         paste.edited(String(repeating: "가", count: PasteCorrector.maxLength + 1))
-        await paste.correct()
+        await paste.correct(.proofread)
         XCTAssertEqual(sent.count, 0)
         guard case .failed = paste.status else { return XCTFail("상한을 넘으면 실패로 알린다") }
     }
@@ -84,16 +86,32 @@ final class PasteCorrectorTests: XCTestCase {
     func testEmptyTextIsNotSent() async {
         let paste = make()
         paste.edited("  \n ")
-        await paste.correct()
+        await paste.correct(.proofread)
         XCTAssertEqual(sent.count, 0)
         XCTAssertEqual(paste.status, .idle)
     }
 
-    func testUsesGivenLevelEvenWhenCorrectionIsOff() async {
-        let paste = make(level: .polish)
+    func testButtonsRecorrectFromOriginalAndRememberLevel() async {
+        let paste = make()
         paste.edited("그건 않 되요.")
-        await paste.correct()
-        XCTAssertEqual(sent.map(\.level), [.polish])
+        await paste.correct(.proofread)
+        XCTAssertEqual(paste.resultLevel, .proofread)
+        await paste.correct(.polish)
+        XCTAssertEqual(sent.map(\.text), ["그건 않 되요.", "그건 않 되요."], "다른 버튼은 고친 글이 아니라 원문을 보낸다")
+        XCTAssertEqual(sent.map(\.level), [.proofread, .polish])
+        XCTAssertEqual(paste.resultLevel, .polish)
+        XCTAssertEqual(paste.original, "그건 않 되요.")
+        XCTAssertEqual(make().lastLevel, .polish, "마지막 강도는 다시 켜도 기억한다")
+    }
+
+    func testEditedResultIsCorrectedAsIs() async {
+        let paste = make()
+        paste.edited("그건 않 되요.")
+        await paste.correct(.proofread)
+        paste.edited("그건 안 돼요. 또 않 해요")
+        XCTAssertNil(paste.resultLevel)
+        await paste.correct(.proofread)
+        XCTAssertEqual(sent.last?.text, "그건 안 돼요. 또 않 해요", "손으로 고친 글은 그 글 그대로 보낸다")
     }
 
     func testLongTextIsSentInSectionsAndProtectedPartsStay() async {
@@ -102,7 +120,7 @@ final class PasteCorrectorTests: XCTestCase {
         let code = "```\nlet 않 = 되요\n```"
         let text = para + "\n\n" + code + "\n\n" + para
         paste.edited(text)
-        await paste.correct()
+        await paste.correct(.proofread)
         XCTAssertGreaterThanOrEqual(sent.count, 2, "섹션별로 나눠 보낸다")
         XCTAssertFalse(sent.contains { $0.text.contains("```") }, "코드는 보내지 않는다")
         let fixed = para.replacingOccurrences(of: "않 ", with: "안 ").replacingOccurrences(of: "되요", with: "돼요")
@@ -113,7 +131,7 @@ final class PasteCorrectorTests: XCTestCase {
         let paste = make()
         paste.edited("그건 않 되요.")
         XCTAssertFalse(paste.replacesOnPaste, "칸에서 글을 쓰는 중이면 붙여넣기는 그 자리에 넣는다")
-        await paste.correct()
+        await paste.correct(.proofread)
         paste.edited(paste.text + " 추가")
         XCTAssertEqual(paste.highlights, [])
         XCTAssertEqual(paste.status, .idle)
