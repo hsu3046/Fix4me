@@ -164,6 +164,25 @@ final class PasteCorrectorTests: XCTestCase {
         XCTAssertEqual(copied, ["그건 안 돼요."])
     }
 
+    func testFailureCancelsOtherSectionsBeforeTheirNextStage() async throws {
+        let paste = PasteCorrector(
+            call: { [unowned self] text, level, _ in
+                sent.append((text, level))
+                if text.contains("실패") { throw CorrectionError.network("끊김") }
+                try await Task.sleep(for: .milliseconds(200))   // 느린 섹션
+                return text
+            },
+            defaults: defaults, copy: { [unowned self] in copied.append($0) }
+        )
+        let para = "이 문단은 교정 단위가 되도록 충분히 길게 이어서 씁니다. 같은 말을 한 번 더 이어서 씁니다."
+        paste.edited("실패 " + para + "\n\n" + para)
+        await paste.correct(.rewrite)
+        guard case .failed = paste.status else { return XCTFail("실패를 알린다") }
+        try await Task.sleep(for: .milliseconds(400))   // 남은 요청이 있었다면 이 사이에 다음 단계를 보냈을 것
+        XCTAssertFalse(sent.contains { $0.level == .rewrite }, "실패한 뒤 다시 쓰기 단계를 보내지 않는다")
+        XCTAssertEqual(copied, [])
+    }
+
     func testAddedRangesAreUTF16() {
         let old = "😀 않 돼", new = "😀 안 돼"
         let ranges = PasteCorrector.addedRanges(old: old, new: new)

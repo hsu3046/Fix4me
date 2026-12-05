@@ -50,6 +50,13 @@ enum EditorText {
         return lines(selected) == lines(wanted)
     }
 
+    /// 줄 위치 맞추기용: 줄을 선택해 읽은 글이 그 줄인지. 뒤 줄바꿈만큼 넘친 선택(웹 입력창이 줄 전체를 고르면
+    /// 끝 줄바꿈까지 고른다)도 시작 위치는 맞으므로 받는다 — 넘침은 실제로 고칠 범위를 고를 때 줄여서 확인한다.
+    /// 앞으로 넘친 선택은 시작 위치가 어긋난 것이라 받지 않는다.
+    static func isLineSelection(_ selected: String, of line: String) -> Bool {
+        isSelection(selected, of: line) || overshoot(selected, of: line)?.lead == 0
+    }
+
     /// 선택이 앞뒤 줄바꿈만큼 넘쳤으면 넘친 길이(UTF-16). 넘친 줄바꿈을 빼면 원문과 같을 때만, 아니면 nil.
     static func overshoot(_ selected: String, of wanted: String) -> (lead: Int, trail: Int)? {
         let got = edgeBreaks(selected), want = edgeBreaks(wanted)
