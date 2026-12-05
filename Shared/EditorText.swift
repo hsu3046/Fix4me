@@ -64,6 +64,26 @@ enum EditorText {
         return NSRange(location: start, length: end - start)
     }
 
+    /// 붙여 넣을 글이 공백으로 시작·끝나거나 비어 있으면 같은 줄의 이웃 글자를 품어 넓힌다.
+    /// 웹 편집기(X 등)는 붙여 넣은 글 끝의 공백을 버려, 띄어쓰기를 넣는 교정("다.2026" → "다. 2026")이 빠지고 글이 어긋났다.
+    /// 빈 글은 붙여 넣을 수 없다(지우기). 줄바꿈은 넘지 않는다.
+    static func solidEdges(_ edit: TextEdit, in text: String) -> TextEdit {
+        let ns = text as NSString
+        var range = edit.range, new = edit.text
+        func soft(_ c: Character?) -> Bool { c.map { $0.isWhitespace && !$0.isNewline } ?? true }
+        while soft(new.first), range.location > 0, ns.character(at: range.location - 1) != 0x0A {
+            let c = ns.rangeOfComposedCharacterSequence(at: range.location - 1)
+            new = ns.substring(with: c) + new
+            range = NSRange(location: c.location, length: NSMaxRange(range) - c.location)
+        }
+        while soft(new.last), NSMaxRange(range) < ns.length, ns.character(at: NSMaxRange(range)) != 0x0A {
+            let c = ns.rangeOfComposedCharacterSequence(at: NSMaxRange(range))
+            new += ns.substring(with: c)
+            range = NSRange(location: range.location, length: NSMaxRange(c) - range.location)
+        }
+        return TextEdit(range: range, text: new)
+    }
+
     /// 넣기만 하는 편집(길이 0)은 선택으로 위치를 확인할 수 없다 → 같은 줄의 옆 글자를 품어 바꾸기로 만든다.
     static func anchored(_ edit: TextEdit, in text: String) -> TextEdit {
         guard edit.range.length == 0 else { return edit }

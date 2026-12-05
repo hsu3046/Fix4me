@@ -253,13 +253,16 @@ final class CorrectionController {
         var result = Written(), current = value
         for raw in edits.reversed() {
             guard let now = AXText.currentValue(element), EditorText.same(now, current) else { break }
-            let edit = EditorText.anchored(raw, in: current)
+            // 위치를 확인할 수 있게(길이 0 금지), 붙여 넣는 글 양 끝에 공백이 없게
+            let edit = EditorText.solidEdges(EditorText.anchored(raw, in: current), in: current)
             switch await AXText.replace(in: element, edit: edit, value: current) {
             case let .done(method, mapping):
                 if method == .paste { result.method = .paste }
                 result.mapping = mapping
                 result.edits.insert(edit, at: 0)
                 current = (current as NSString).replacingCharacters(in: edit.range, with: edit.text)
+                // 웹 편집기는 붙여 넣은 뒤 한동안 다시 그린다 → 다음 곳을 고르기 전에 가라앉기를 기다린다
+                if method == .paste, result.edits.count < edits.count { await AXText.settle(element) }
             case .untouched:
                 return result
             case .mismatch:

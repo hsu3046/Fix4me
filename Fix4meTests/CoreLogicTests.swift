@@ -423,6 +423,40 @@ final class EditorTextTests: XCTestCase {
         XCTAssertEqual(ns.substring(with: EditorText.lineRange(around: ns.range(of: "재밋지만,\n저는"), in: text)), "X는 빠르고 재밋지만,\n저는 좋슴니다.")
     }
 
+    func testPastedTextNeverStartsOrEndsWithASpace() {
+        func check(_ t: String, _ e: TextEdit, file: StaticString = #filePath, line: UInt = #line) {
+            let s = EditorText.solidEdges(EditorText.anchored(e, in: t), in: t)
+            XCTAssertEqual(TextDiff.apply([s], to: t), TextDiff.apply([e], to: t), "결과는 같아야", file: file, line: line)
+            guard let first = s.text.first, let last = s.text.last else { return XCTFail("빈 붙여넣기", file: file, line: line) }
+            XCTAssertFalse(first.isWhitespace || last.isWhitespace, "\(s.text.debugDescription)", file: file, line: line)
+            XCTAssertFalse((t as NSString).substring(with: s.range).contains("\n"), "줄을 넘지 않는다", file: file, line: line)
+        }
+        // "느꼈다.2026년" → "느꼈다. 2026년": 공백만 넣는 교정
+        let t = "느꼈다.2026년, 판타지"
+        for (old, new) in [("느꼈다.2026년", "느꼈다. 2026년"), ("이번주", "이번 주"), ("금요일 까지", "금요일까지"), ("a  b", "a b")] {
+            let text = t.replacingOccurrences(of: "느꼈다.2026년", with: old)
+            let edits = TextDiff.edits(old: text, new: text.replacingOccurrences(of: old, with: new))
+            XCTAssertEqual(edits.count, 1)
+            check(text, edits[0])
+        }
+        check("가 나\n다", TextEdit(range: NSRange(location: 1, length: 1), text: ""))      // 공백 지우기도 빈 붙여넣기가 아니게
+        check("가나 😀 다", TextEdit(range: NSRange(location: 2, length: 0), text: " ")) // 이모지 옆
+        check("aXYb", TextEdit(range: NSRange(location: 1, length: 2), text: " Z"))     // 앞쪽에만 공백
+        let start = EditorText.solidEdges(TextEdit(range: NSRange(location: 2, length: 2), text: " Z"), in: "가\nXY나")
+        XCTAssertEqual(start.range.location, 2, "윗줄로 넘어가지 않는다")
+        // 줄 끝·줄 처음은 넘지 않는다 (더 넓힐 수 없으면 그대로)
+        let edge = EditorText.solidEdges(TextEdit(range: NSRange(location: 0, length: 0), text: " "), in: "\n가")
+        XCTAssertEqual(edge.range, NSRange(location: 0, length: 0))
+    }
+
+    func testDiagnosisDescribesWithoutText() {
+        let value = "느꼈다.2026년", edit = TextEdit(range: NSRange(location: 3, length: 1), text: ". ")
+        let expected = "느꼈다. 2026년", now = "느꼈다.2026년"
+        let line = WriteDiagnosis.describe(value: value, expected: expected, now: now, edit: edit, mapping: .native)
+        XCTAssertFalse(line.contains("느꼈") || line.contains("2026년"), "글 내용 없음")
+        XCTAssertTrue(line.contains("pasteEdges=text/space")); XCTAssertTrue(line.contains("expectedHas=s1n0p0t0")); XCTAssertTrue(line.contains("now=value"))
+    }
+
     func testInsertionsAreAnchoredToANeighbourOnTheSameLine() {
         func check(_ t: String, at: Int, _ ins: String) {
             let e = TextEdit(range: NSRange(location: at, length: 0), text: ins)

@@ -280,7 +280,21 @@ enum AXText {
             last = state()
         }
         if case .done = last { return .done(.paste, mapping) }
+        if last == .mismatch, let now = currentValue(element) {
+            writeLog.notice("mismatch \(WriteDiagnosis.describe(value: value, expected: expected, now: now, edit: edit, mapping: mapping), privacy: .public)")
+        }
         return last ?? .mismatch
+    }
+
+    /// 붙여 넣은 뒤 글이 0.15초 넘게 그대로일 때까지 (최대 1.2초)
+    static func settle(_ element: AXUIElement) async {
+        var previous = currentValue(element)
+        for _ in 0..<8 {
+            try? await Task.sleep(for: .milliseconds(150))
+            let now = currentValue(element)
+            if now == previous { return }
+            previous = now
+        }
     }
 
     /// range 를 선택하고, 선택된 글이 원문과 같은지 확인한다. 줄 전체로 위치를 맞춘 뒤(짧은 글자는 엉뚱한 곳과
