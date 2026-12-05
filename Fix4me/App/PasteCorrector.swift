@@ -72,6 +72,17 @@ final class PasteCorrector {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
+    /// 붙여 넣은 글로 칸을 통째로 바꾸기 직전 — 이전 글의 원문·기록·강조를 모두 잊는다
+    /// (남겨 두면 "원문으로"가 새 글 대신 이전 글의 원문을 되살린다)
+    func clearForPaste() {
+        guard !isWorking else { return }
+        text = ""
+        highlights = []
+        resultLevel = nil
+        status = .idle
+        forgetOriginal()
+    }
+
     /// 칸의 글이 손으로 바뀌었다 (타자·붙여넣기·지우기)
     func edited(_ newText: String) {
         guard newText != text, !isWorking else { return }
@@ -138,7 +149,10 @@ final class PasteCorrector {
             let batch = Array(start..<min(start + Self.width, ranges.count))
             let tasks = batch.map { i in
                 let unit = results[i], before = Sectioner.context(before: ranges[i], in: source)
-                return Task { try await call(unit, level, before) }
+                // 단축키 교정과 같은 단계 순서 (다시 쓰기 = 교정 → 다시 쓰기: 오타가 반대 뜻으로 풀리는 것을 막는다)
+                return Task {
+                    try await CorrectionPipeline.run(unit, level: level) { input, stage in try await call(input, stage, before) }
+                }
             }
             for (i, task) in zip(batch, tasks) { results[i] = try await task.value }
         }

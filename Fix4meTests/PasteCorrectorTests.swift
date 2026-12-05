@@ -141,6 +141,29 @@ final class PasteCorrectorTests: XCTestCase {
         XCTAssertEqual(paste.status, .copied)
     }
 
+    func testRewriteProofreadsFirstLikeHotkeyPath() async {
+        let paste = make()
+        paste.edited("그건 않 되요.")
+        await paste.correct(.rewrite)
+        XCTAssertEqual(sent.map(\.level), [.proofread, .rewrite], "다시 쓰기는 교정 결과를 다시 쓴다")
+        XCTAssertEqual(sent.last?.text, "그건 안 돼요.")
+    }
+
+    func testPasteReplacingResultForgetsPreviousOriginal() async {
+        let paste = make()
+        paste.edited("그건 않 되요.")
+        await paste.correct(.proofread)
+        XCTAssertTrue(paste.replacesOnPaste)
+        paste.clearForPaste()
+        paste.edited("새로 붙여 넣은 글")
+        XCTAssertNil(paste.original, "새 글에 이전 글의 원문이 붙어 있으면 안 된다")
+        XCTAssertNil(paste.resultLevel)
+        paste.restore()
+        XCTAssertEqual(paste.text, "새로 붙여 넣은 글")
+        XCTAssertEqual(reverted.count, 0, "이전 기록을 되돌림으로 바꾸지 않는다")
+        XCTAssertEqual(copied, ["그건 안 돼요."])
+    }
+
     func testAddedRangesAreUTF16() {
         let old = "😀 않 돼", new = "😀 안 돼"
         let ranges = PasteCorrector.addedRanges(old: old, new: new)

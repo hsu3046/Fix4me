@@ -135,7 +135,7 @@ final class SettingsModel {
             let sample = "어제 회의에서 결정된 사항을 않 지키면 문제가 됩니다."
             let started = ContinuousClock.now
             do {
-                let result = try await OpenRouterClient(apiKey: key).correct(sample, level: CorrectionLevel.current)
+                let result = try await OpenRouterClient(apiKey: key).correct(sample, level: .proofread)   // 연결만 본다: 가장 싼 강도
                 let s = (ContinuousClock.now - started).components
                 let secs = Double(s.seconds) + Double(s.attoseconds) / 1e18
                 message = result.isEmpty ? "응답이 비어 있어요" : String(format: "응답 %.1f초", secs)
