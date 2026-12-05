@@ -127,6 +127,7 @@ Type with your usual keyboard, hold 🌐 and pick Fix4me. It reads the section a
 |---------|---------|
 | Strength (교정 강도) | Off · Proofread · Polish · Rewrite (also on iPhone). *Off* sends nothing and changes nothing |
 | Scope (교정 범위) | Automatic · Section at cursor · All sections |
+| Paste to fix (붙여넣기 교정) | Paste text into the box and it is fixed at once; the result is copied, so just `⌘V` where you need it. Changed parts are tinted; *원문으로* puts the original back in the box and clipboard. Uses the chosen strength (the last one when *Off*); `⌘↩` fixes typed text |
 | Shortcut (단축키) | Double-tap `⌥` or `⌃⌥F`; only the chosen one is active |
 | Background preparation (미리 교정) | On/off, bar on/off, excluded apps (or turn it off for the current app from the menu bar) |
 | Personal dictionary (개인 사전) | One word per line; never changed |

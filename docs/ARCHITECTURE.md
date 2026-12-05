@@ -52,6 +52,7 @@
 | `Shared/CorrectionLevel.swift` | 교정 강도(교정·다듬기·다시 쓰기): 프롬프트 지시·길이 범위·저장 |
 | `Fix4me/UI/HUD.swift`, `Core/HUDLayout.swift` | 포커스를 빼앗지 않는 알림. 입력창 위 → 아래 → 안쪽 구석 → 화면 구석 |
 | `Fix4me/UI/SettingsView.swift` | 권한 상태·키 저장·연결 테스트 |
+| `Fix4me/App/PasteCorrector.swift`, `UI/PasteTextBox.swift` | 설정 창의 붙여넣기 교정: 붙여 넣으면 섹션별로 고쳐 칸에 보이고 클립보드에 복사, 원문으로 되돌리기. ⌘V 를 가로채려고 NSTextView 사용 |
 
 ## iPhone 교정 키보드
 
