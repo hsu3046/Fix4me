@@ -223,6 +223,7 @@ struct SettingsView: View {
                         Image(systemName: paste.status == .copied || isDone(paste.status) ? "checkmark" : "doc.on.doc")
                             .frame(width: 14)
                     }
+                    .buttonStyle(.borderless)   // 배경 없이 아이콘만
                     .help("복사")
                     .disabled(paste.text.isEmpty || paste.isWorking)
                 }
