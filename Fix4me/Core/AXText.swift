@@ -307,7 +307,14 @@ enum AXText {
         let lineText = (value as NSString).substring(with: line)
         for start in [EditorText.Mapping.native, .noNewlines(extra: 0)] {
             guard let mapping = await align(line, lineText, from: start, value: value, in: element) else { continue }
-            if select(mapping.map(range, in: value), in: element), await selection(in: element, becomes: original) { return mapping }
+            let target = mapping.map(range, in: value)
+            if select(target, in: element), await selection(in: element, becomes: original) { return mapping }
+            // 줄바꿈만큼 넘친 선택(웹 입력창): 넘친 만큼 줄여 다시 확인한다. 그래도 다르면 쓰지 않는다
+            if let got = copyString(element, kAXSelectedTextAttribute), let over = EditorText.overshoot(got, of: original) {
+                let fixed = NSRange(location: target.location + over.lead, length: target.length - over.lead - over.trail)
+                writeLog.notice("selection overshoot lead=\(over.lead) trail=\(over.trail)")
+                if fixed.length > 0, select(fixed, in: element), await selection(in: element, becomes: original) { return mapping }
+            }
         }
         return nil
     }

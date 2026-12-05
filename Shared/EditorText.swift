@@ -41,9 +41,32 @@ enum EditorText {
 
     /// 선택해서 읽은 글이 원하던 글인지. 여러 줄이면 앱마다 줄 사이를 다르게 잇기 때문에 줄바꿈 수는 보지 않는다.
     static func isSelection(_ selected: String, of wanted: String) -> Bool {
+        // 앞뒤 줄바꿈 수는 정확히 같아야 한다. 웹 입력창에서 선택이 줄바꿈 하나만큼 넘쳐도 예전에는 같다고 봐서,
+        // 붙여 넣을 때 그 줄바꿈이 지워지고 문단이 붙었다 (2026-12-05 진단 기록: expected 줄바꿈 2 → now 1).
+        guard edgeBreaks(selected).lead.count == edgeBreaks(wanted).lead.count,
+              edgeBreaks(selected).trail.count == edgeBreaks(wanted).trail.count else { return false }
         func lines(_ s: String) -> [String] { normalize(s).components(separatedBy: "\n").filter { !$0.isEmpty } }
         guard wanted.contains(where: \.isNewline) else { return normalize(selected) == normalize(wanted) }
         return lines(selected) == lines(wanted)
+    }
+
+    /// 선택이 앞뒤 줄바꿈만큼 넘쳤으면 넘친 길이(UTF-16). 넘친 줄바꿈을 빼면 원문과 같을 때만, 아니면 nil.
+    static func overshoot(_ selected: String, of wanted: String) -> (lead: Int, trail: Int)? {
+        let got = edgeBreaks(selected), want = edgeBreaks(wanted)
+        guard got.lead.count >= want.lead.count, got.trail.count >= want.trail.count,
+              got.lead.count + got.trail.count > want.lead.count + want.trail.count else { return nil }
+        let lead = got.lead.dropLast(want.lead.count), trail = got.trail.dropFirst(want.trail.count)
+        let inner = String(selected.dropFirst(lead.count).dropLast(trail.count))
+        guard isSelection(inner, of: wanted) else { return nil }
+        return (lead.reduce(0) { $0 + String($1).utf16.count }, trail.reduce(0) { $0 + String($1).utf16.count })
+    }
+
+    /// 앞·뒤에 붙은 줄바꿈 글자들 ("\r\n" 은 한 글자)
+    private static func edgeBreaks(_ s: String) -> (lead: [Character], trail: [Character]) {
+        let chars = Array(s)
+        let lead = Array(chars.prefix { $0.isNewline })
+        guard lead.count < chars.count else { return (lead, []) }
+        return (lead, Array(chars.reversed().prefix { $0.isNewline }.reversed()))
     }
 
     private static func normalize(_ s: String) -> String {
