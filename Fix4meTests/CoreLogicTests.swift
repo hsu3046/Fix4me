@@ -413,6 +413,11 @@ final class EditorTextTests: XCTestCase {
         XCTAssertFalse(EditorText.isSelection("\n대부분은", of: "대부분은"))
         XCTAssertFalse(EditorText.isSelection("가\n나\n", of: "가\n나"))
         XCTAssertTrue(EditorText.isSelection("가\r\n나\n", of: "가\n나\n"))
+        // 줄 위치 맞추기: 뒤 줄바꿈 넘침은 시작이 맞으니 받고, 앞 넘침·다른 글은 받지 않는다
+        XCTAssertTrue(EditorText.isLineSelection("있을 것 같습니다.\n", of: "있을 것 같습니다."))
+        XCTAssertTrue(EditorText.isLineSelection("있을 것 같습니다.", of: "있을 것 같습니다."))
+        XCTAssertFalse(EditorText.isLineSelection("\n대부분은", of: "대부분은"))
+        XCTAssertFalse(EditorText.isLineSelection("있을 것 같아요.\n", of: "있을 것 같습니다."))
         XCTAssertFalse(EditorText.isSelection("\n", of: ""))
     }
 

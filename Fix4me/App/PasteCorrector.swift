@@ -151,10 +151,21 @@ final class PasteCorrector {
                 let unit = results[i], before = Sectioner.context(before: ranges[i], in: source)
                 // 단축키 교정과 같은 단계 순서 (다시 쓰기 = 교정 → 다시 쓰기: 오타가 반대 뜻으로 풀리는 것을 막는다)
                 return Task {
-                    try await CorrectionPipeline.run(unit, level: level) { input, stage in try await call(input, stage, before) }
+                    try await CorrectionPipeline.run(unit, level: level) { input, stage in
+                        try Task.checkCancellation()   // 취소됐으면 다음 단계를 보내지 않는다
+                        return try await call(input, stage, before)
+                    }
                 }
             }
-            for (i, task) in zip(batch, tasks) { results[i] = try await task.value }
+            do {
+                for (i, task) in zip(batch, tasks) { results[i] = try await task.value }
+            } catch {
+                // 하나라도 실패하면 남은 요청을 취소하고 끝날 때까지 기다린다 — 실패를 보인 뒤에도 요청이 돌거나
+                // (다시 쓰기면 둘째 단계까지 과금) 다시 누른 요청과 겹치지 않게
+                for task in tasks { task.cancel() }
+                for task in tasks { _ = try? await task.value }
+                throw error
+            }
         }
         let output = NSMutableString(string: source)
         for (range, result) in zip(ranges, results).reversed() { output.replaceCharacters(in: range, with: result) }

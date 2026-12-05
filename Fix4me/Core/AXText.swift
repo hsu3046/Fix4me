@@ -330,7 +330,7 @@ enum AXText {
             let before = copyString(element, kAXSelectedTextAttribute)
             guard select(target, in: element) else { return nil }
             let got = await settledSelection(in: element, changedFrom: before, wanted: lineText)
-            if EditorText.isSelection(got, of: lineText) { return mapping }
+            if EditorText.isLineSelection(got, of: lineText) { return mapping }
             guard case let .noNewlines(extra) = mapping, let shift = EditorText.shift(from: got, to: lineText) else { return nil }
             mapping = .noNewlines(extra: extra + shift)
         }
@@ -342,7 +342,7 @@ enum AXText {
         var last: String?
         for n in 0..<14 {
             let now = copyString(element, kAXSelectedTextAttribute) ?? ""
-            if EditorText.isSelection(now, of: wanted) { return now }
+            if EditorText.isLineSelection(now, of: wanted) { return now }
             if now == last, now != before || n >= 10 { return now }
             last = now
             try? await Task.sleep(for: .milliseconds(30))
