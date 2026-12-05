@@ -75,7 +75,7 @@ final class PasteCorrectorTests: XCTestCase {
 
     func testSecretsAndTooLongTextAreNotSent() async {
         let paste = make()
-        paste.edited("키는 sk-or-v1-0123456789abcdef0123456789 입니다")
+        paste.edited("키는 " + "sk-or-" + String(repeating: "0", count: 30) + " 입니다")   // 비밀 검사기에 걸리지 않게 조립
         await paste.correct(.proofread)
         paste.edited(String(repeating: "가", count: PasteCorrector.maxLength + 1))
         await paste.correct(.proofread)
