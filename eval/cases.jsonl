@@ -19,3 +19,7 @@
 {"id":"ja-neg","text":"この件はまだ確認してい無いです。","require":["ない|ません"]}
 {"id":"ja-filler","text":"資料の方は事前に共有させていただく形になります。","levels":["polish"],"reject":["の方は","形になります"]}
 {"id":"mixed-languages","text":"이 feature는 아직 release 않 했어요.","require":["feature","release","안 |않|못"]}
+{"id":"ja-plain-should","text":"直ちに実用化すべき。","require":["実用化すべき"],"reject":["です","ます"]}
+{"id":"ja-plain-da","text":"この方法わ効率的だ。","require":["方法は","だ。"],"reject":["です","ます"]}
+{"id":"ko-plain-must","text":"이 방법은 않 된다.","require":["안 된다"],"reject":["요","니다"]}
+{"id":"ko-plain-memo","text":"회의록은 내일 까지 정리해야 한다.","require":["내일까지","한다"],"reject":["요","니다"]}

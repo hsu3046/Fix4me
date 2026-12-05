@@ -74,7 +74,7 @@ enum CorrectionLevel: String, CaseIterable, Identifiable, Sendable {
             would: prefer the clearer word order (e.g. put the real topic first as the subject), the more precise \
             or natural word, and cut filler and wordiness. Remove translationese and stiff constructions such as \
             Korean "~에 있어서", "~에 대해서", double passives like "~되어지다", and Japanese filler like \
-            「〜の方」「〜という形になります」. Make politeness levels consistent. \
+            「〜の方」「〜という形になります」. If politeness is mixed within the text, follow the level the text mostly uses; never make plain text polite. \
             Keep the meaning, all information, the tone and register, and keep each sentence a sentence \
             (do not merge or split them).
             """

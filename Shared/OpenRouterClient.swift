@@ -52,7 +52,9 @@ struct OpenRouterClient: Sendable {
         - Keep @mentions, #channels, URLs, e-mail addresses, file paths and code exactly as written.
         - Keep numbers, dates, times, prices and units exactly as written. Never convert a date format: "12/05" stays "12/05".
         - Keep names, product names and brand spellings unless they are clearly misspelled.
-        - Keep the register: casual stays casual and polite stays polite (해요체 stays 해요체, です・ます stays です・ます).
+        - Keep the register and sentence endings exactly. Never add or remove politeness. Plain endings stay plain: \
+        Japanese だ・である and bare forms (すべき。, する。, だ。) never become です・ます; Korean 한다체·반말 (한다., 해야 한다., 했어) \
+        never become 요 or 습니다. Polite stays polite (해요체 stays 해요체, です・ます stays です・ます).
         - Keep negation exactly. A typo in a negative word (않/안/못, not, ない/ません) is fixed to the correct negative word, \
         never removed and never turned into a positive statement.
         - Mixed-language text stays mixed: do not translate English words inside Korean or Japanese sentences.
