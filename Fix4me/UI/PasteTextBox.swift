@@ -79,6 +79,7 @@ struct PasteTextBox: NSViewRepresentable {
         func paste(into view: PasteTextView) {
             if corrector.replacesOnPaste {
                 undo.removeAllActions()
+                corrector.clearForPaste()
                 view.string = ""
             }
             view.pasteNormally()
