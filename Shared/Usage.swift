@@ -12,7 +12,21 @@ struct UsageRecord: Equatable, Sendable {
 final class UsageSink {
     static let shared = UsageSink()
     var handler: ((UsageRecord) -> Void)?
+    /// 요청마다 연결이 됐는지 (설정 창의 연결 표시)
+    var connectionHandler: ((ConnectionResult) -> Void)?
     func report(_ record: UsageRecord) { handler?(record) }
+    func report(_ connection: ConnectionResult) { connectionHandler?(connection) }
+}
+
+/// OpenRouter 에 닿았는지. 응답 내용이 이상한 것(빈 응답·형식)은 연결 문제가 아니라 ok.
+enum ConnectionResult: Equatable, Sendable {
+    case ok
+    case failed(String)
+
+    /// HTTP 상태로 판정 (0 = 응답 없음)
+    static func from(status: Int, message: @autoclosure () -> String) -> ConnectionResult {
+        status == 200 ? .ok : .failed(CorrectionError.http(status: status, message: message()).localizedDescription)
+    }
 }
 
 /// 하루 합계. 금액은 토큰 × 단가 추정 (BYOK 라 OpenRouter 가 금액을 0으로 알려 준다)

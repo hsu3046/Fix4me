@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // 단위 테스트 호스트로 뜰 때는 메뉴·단축키를 만들지 않는다
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         UsageSink.shared.handler = { UsageLedger.shared.add($0) }   // 날짜별 사용량 합계 (글 내용 없음)
+        UsageSink.shared.connectionHandler = { [weak self] in self?.settingsModel.connection = $0 }
 
         setUpMainMenu()
         setUpStatusItem()

@@ -126,9 +126,14 @@ struct OpenRouterClient: Sendable {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            throw CorrectionError.network(error.localizedDescription)
+            let failure = CorrectionError.network(error.localizedDescription)
+            if !(error is CancellationError), (error as? URLError)?.code != .cancelled {
+                await UsageSink.shared.report(ConnectionResult.failed(failure.localizedDescription))
+            }
+            throw failure
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        await UsageSink.shared.report(ConnectionResult.from(status: status, message: Self.errorMessage(from: data)))
         if status == 200, let usage = Self.parseUsage(data, level: level, seconds: Date().timeIntervalSince(started)) {
             Self.logUsage(usage)
             await UsageSink.shared.report(usage)
