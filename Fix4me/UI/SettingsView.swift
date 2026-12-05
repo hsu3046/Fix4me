@@ -219,7 +219,13 @@ struct SettingsView: View {
                     pasteStatus(paste)
                     Spacer(minLength: 8)
                     Button("원문으로") { paste.restore() }.disabled(paste.original == nil || paste.isWorking)
-                    Button("복사") { paste.copyText() }.disabled(paste.text.isEmpty || paste.isWorking)
+                    // 복사돼 있으면(고친 직후·다시 복사) 체크 표시
+                    Button { paste.copyText() } label: {
+                        Image(systemName: paste.status == .copied || isDone(paste.status) ? "checkmark" : "doc.on.doc")
+                            .frame(width: 14)
+                    }
+                    .help("복사")
+                    .disabled(paste.text.isEmpty || paste.isWorking)
                 }
                 .controlSize(.small)
                 .frame(minHeight: 20)
@@ -227,6 +233,10 @@ struct SettingsView: View {
             .padding(.horizontal, 7).padding(.top, 12).padding(.bottom, 10)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
         }
+    }
+
+    private func isDone(_ status: PasteCorrector.Status) -> Bool {
+        if case .done = status { true } else { false }
     }
 
     @ViewBuilder
@@ -240,14 +250,10 @@ struct SettingsView: View {
                     ProgressView().controlSize(.mini)
                     Text("고치는 중…").foregroundStyle(.secondary)
                 }
-            case let .done(changes):
-                Text("\(changes)곳 고침 · 복사했어요 — 붙여 넣을 곳에서 ⌘V").foregroundStyle(.secondary)
+            case .done, .restored, .copied:
+                EmptyView()   // 칠한 글과 버튼으로 충분하다 (사용자 요청으로 문구 뺌)
             case .unchanged:
                 Text("고칠 곳이 없어요").foregroundStyle(.secondary)
-            case .restored:
-                Text("원문으로 되돌리고 원문을 복사했어요").foregroundStyle(.secondary)
-            case .copied:
-                Text("복사했어요").foregroundStyle(.secondary)
             case let .failed(message):
                 Text(message).foregroundStyle(.red).help(message)
             }
