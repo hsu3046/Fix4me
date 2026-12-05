@@ -39,11 +39,28 @@ final class SettingsModel {
     private(set) var historyCount = 0
     @ObservationIgnored let history: HistoryStore
     @ObservationIgnored var openHistory: () -> Void = {}
+    /// 붙여넣기 교정 칸
+    @ObservationIgnored private(set) var paste = PasteCorrector()
 
     init(history: HistoryStore) {
         self.history = history
+        let app = Bundle.main.bundleIdentifier ?? "com.aib.fix4me"
+        paste = PasteCorrector(
+            record: { [weak self] original, corrected, level in
+                UsageLedger.shared.applied()
+                defer { self?.refreshHistory() }
+                return history.record(original: original, corrected: corrected, level: level, app: app, outcome: .applied)
+            },
+            revert: { [weak self] id in
+                history.update([id], outcome: .reverted)
+                self?.refreshHistory()
+            }
+        )
         refreshHistory()
     }
+
+    /// 붙여넣기 교정이 쓰는 강도 (끄기면 마지막으로 쓰던 강도)
+    var pasteLevel: CorrectionLevel { tab.level ?? .current }
 
     func refreshHistory() { historyCount = history.entries().count }
 
@@ -151,6 +168,7 @@ struct SettingsView: View {
             group("교정 범위") {
                 FullWidthSegments(items: ScopeMode.allCases.map { ($0.title, $0.summary) }, selection: index($model.scope))
             }
+            pasteBox
             // 같은 줄의 두 카드는 높이가 같다
             pair { precompute.disabled(!model.isOn).opacity(model.isOn ? 1 : 0.5) } _: { dictionary }
             pair { shortcuts } _: { history }
@@ -182,6 +200,61 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var pasteBox: some View {
+        let paste = model.paste
+        return group("붙여넣기 교정", trailing: "\(model.pasteLevel.title)로 고쳐요") {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack(alignment: .topLeading) {
+                    PasteTextBox(corrector: paste)
+                    if paste.text.isEmpty {
+                        Text("고칠 글을 붙여 넣으세요 — 고친 글이 바로 복사돼요")
+                            .font(.system(size: 13)).foregroundStyle(.tertiary)
+                            .padding(.leading, 5).allowsHitTesting(false)
+                    }
+                }
+                .frame(height: 92)
+                HStack(spacing: 8) {
+                    pasteStatus(paste)
+                    Spacer(minLength: 8)
+                    Button("원문으로") { paste.restore() }.disabled(paste.original == nil || paste.isWorking)
+                    Button("복사") { paste.copyText() }.disabled(paste.text.isEmpty || paste.isWorking)
+                }
+                .controlSize(.small)
+                .frame(minHeight: 20)
+            }
+            .padding(.horizontal, 7).padding(.top, 12).padding(.bottom, 10)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    @ViewBuilder
+    private func pasteStatus(_ paste: PasteCorrector) -> some View {
+        Group {
+            switch paste.status {
+            case .idle:
+                Text(paste.text.isEmpty ? "" : "⌘↩ 로 고치기").foregroundStyle(.secondary)
+            case .working:
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("고치는 중…").foregroundStyle(.secondary)
+                }
+            case let .done(changes):
+                Text("\(changes)곳 고침 · 복사했어요 — 붙여 넣을 곳에서 ⌘V").foregroundStyle(.secondary)
+            case .unchanged:
+                Text("고칠 곳이 없어요").foregroundStyle(.secondary)
+            case .restored:
+                Text("원문으로 되돌리고 원문을 복사했어요").foregroundStyle(.secondary)
+            case .copied:
+                Text("복사했어요").foregroundStyle(.secondary)
+            case let .failed(message):
+                Text(message).foregroundStyle(.red).help(message)
+            }
+        }
+        .font(.system(size: 11))
+        .lineLimit(1).truncationMode(.tail)
+        .padding(.leading, 5)
     }
 
     private var precompute: some View {
