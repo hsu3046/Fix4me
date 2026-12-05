@@ -1,8 +1,8 @@
 import AppKit
 import Observation
 
-/// 설정 창의 붙여넣기 교정: 붙여 넣으면 바로 고치고, 고친 글을 클립보드에 넣어 곧바로 ⌘V 할 수 있게 한다.
-/// 사용자가 직접 붙여 넣은 글이라 '끄기' 상태여도 마지막 강도로 고친다. 미리 교정은 하지 않는다.
+/// 설정 창의 붙여넣기 교정: 붙여 넣고 강도 버튼(문법 교정·문장 개선·다시 쓰기)을 누르면 고쳐서
+/// 고친 글을 클립보드에 넣는다(곧바로 ⌘V). 위의 교정 강도·끄기와 관계없다. 미리 교정은 하지 않는다.
 @MainActor
 @Observable
 final class PasteCorrector {
@@ -30,13 +30,20 @@ final class PasteCorrector {
     /// 고친 글에서 새로 들어간 부분 (UTF-16). 손으로 고치면 지운다.
     private(set) var highlights: [NSRange] = []
     private(set) var status = Status.idle
+    /// 칸의 결과를 만든 강도 (손대지 않은 결과가 보일 때만). 다른 버튼을 누르면 원문에서 다시 고친다.
+    private(set) var resultLevel: CorrectionLevel?
+    /// 마지막으로 누른 강도 (⌘↩ 가 쓴다). 껐다 켜도 기억한다.
+    private(set) var lastLevel: CorrectionLevel {
+        didSet { defaults.set(lastLevel.rawValue, forKey: Self.lastLevelKey) }
+    }
+    private static let lastLevelKey = "pasteLevel"
 
     var isWorking: Bool { status == .working }
     /// 붙여 넣으면 칸을 비우고 새로 받을지 — 사용자가 칸에서 글을 쓰는 중이 아니면 그렇다
     var replacesOnPaste: Bool { text.isEmpty || status != .idle }
 
     @ObservationIgnored private let call: Call
-    @ObservationIgnored private let level: () -> CorrectionLevel
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let copy: (String) -> Void
     @ObservationIgnored private let record: (_ original: String, _ corrected: String, _ level: CorrectionLevel) -> UUID?
     @ObservationIgnored private let revert: (UUID) -> Void
@@ -44,7 +51,7 @@ final class PasteCorrector {
 
     init(
         call: Call? = nil,
-        level: @escaping () -> CorrectionLevel = { .current },
+        defaults: UserDefaults = .standard,
         copy: @escaping (String) -> Void = PasteCorrector.writeToPasteboard,
         record: @escaping (String, String, CorrectionLevel) -> UUID? = { _, _, _ in nil },
         revert: @escaping (UUID) -> Void = { _ in }
@@ -53,7 +60,8 @@ final class PasteCorrector {
             guard let apiKey = Keychain.read(Keychain.openRouterAccount), !apiKey.isEmpty else { throw CorrectionError.missingKey }
             return try await OpenRouterClient(apiKey: apiKey).correct(text, level: level, before: before, dictionary: Prefs.dictionary)
         }
-        self.level = level
+        self.defaults = defaults
+        lastLevel = defaults.string(forKey: Self.lastLevelKey).flatMap(CorrectionLevel.init(rawValue:)) ?? .proofread
         self.copy = copy
         self.record = record
         self.revert = revert
@@ -69,14 +77,18 @@ final class PasteCorrector {
         guard newText != text, !isWorking else { return }
         text = newText
         highlights = []
+        resultLevel = nil
         status = .idle
         if newText.isEmpty { forgetOriginal() }
     }
 
-    /// 지금 칸의 글을 고친다 (붙여 넣은 직후, 또는 ⌘↩)
-    func correct() async {
-        let source = text
-        guard !isWorking, !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    /// 칸의 글을 그 강도로 고친다. 손대지 않은 결과가 보이는 중이면 원문에서 다시 고친다 (고친 글을 또 고치지 않게).
+    func correct(_ level: CorrectionLevel) async {
+        guard !isWorking else { return }
+        let shown = text
+        let source = resultLevel != nil ? (original ?? text) : text
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        lastLevel = level
         guard (source as NSString).length <= Self.maxLength else {
             status = .failed("너무 길어요 — \(Self.maxLength.formatted())자까지 고칠 수 있어요")
             return
@@ -85,11 +97,10 @@ final class PasteCorrector {
             status = .failed("키나 토큰처럼 보이는 글이 있어 보내지 않았어요")
             return
         }
-        let level = level()
         status = .working
         do {
             let corrected = try await correctUnits(of: source, level: level)
-            guard text == source else { status = .idle; return }   // 고치는 동안 칸이 바뀌었으면 버린다
+            guard text == shown else { status = .idle; return }   // 고치는 동안 칸이 바뀌었으면 버린다
             show(corrected, for: source, level: level)
         } catch {
             status = .failed(error.localizedDescription)
@@ -102,6 +113,7 @@ final class PasteCorrector {
         if let recorded { revert(recorded) }
         text = original
         highlights = []
+        resultLevel = nil
         copy(original)
         status = .restored
         self.original = nil
@@ -137,6 +149,11 @@ final class PasteCorrector {
 
     private func show(_ corrected: String, for source: String, level: CorrectionLevel) {
         guard corrected != source else {
+            // 다른 강도의 결과가 보이던 중이면 원문으로 돌려 보인다 (클립보드는 그대로)
+            text = source
+            highlights = []
+            resultLevel = nil
+            forgetOriginal()
             status = .unchanged
             return
         }
@@ -144,6 +161,7 @@ final class PasteCorrector {
         original = source
         text = corrected
         highlights = Self.addedRanges(old: source, new: corrected)
+        resultLevel = level
         copy(corrected)
         recorded = record(source, corrected, level)
         status = .done(changes: max(1, TextDiff.hunks(old: source, new: corrected).count))

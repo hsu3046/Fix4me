@@ -59,9 +59,6 @@ final class SettingsModel {
         refreshHistory()
     }
 
-    /// 붙여넣기 교정이 쓰는 강도 (끄기면 마지막으로 쓰던 강도)
-    var pasteLevel: CorrectionLevel { tab.level ?? .current }
-
     func refreshHistory() { historyCount = history.entries().count }
 
     func deleteHistory() {
@@ -204,18 +201,20 @@ struct SettingsView: View {
 
     private var pasteBox: some View {
         let paste = model.paste
-        return group("붙여넣기 교정", trailing: "\(model.pasteLevel.title)로 고쳐요") {
+        return group("붙여넣기 교정") {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .topLeading) {
                     PasteTextBox(corrector: paste)
                     if paste.text.isEmpty {
-                        Text("고칠 글을 붙여 넣으세요 — 고친 글이 바로 복사돼요")
+                        Text("고칠 글을 붙여 넣고 아래 버튼을 누르세요 — 고친 글이 바로 복사돼요")
                             .font(.system(size: 13)).foregroundStyle(.tertiary)
                             .padding(.leading, 5).allowsHitTesting(false)
                     }
                 }
                 .frame(height: 92)
                 HStack(spacing: 8) {
+                    // 위의 교정 강도와 관계없이 이 칸만의 강도 버튼. 지금 보이는 결과의 강도를 강조한다
+                    ForEach(CorrectionLevel.allCases, id: \.self) { level in levelButton(level, paste) }
                     pasteStatus(paste)
                     Spacer(minLength: 8)
                     Button("원문으로") { paste.restore() }.disabled(paste.original == nil || paste.isWorking)
@@ -235,6 +234,14 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private func levelButton(_ level: CorrectionLevel, _ paste: PasteCorrector) -> some View {
+        let button = Button(level.title) { Task { await paste.correct(level) } }
+            .help(level.summary)
+            .disabled(paste.text.isEmpty || paste.isWorking)
+        if paste.resultLevel == level { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+    }
+
     private func isDone(_ status: PasteCorrector.Status) -> Bool {
         if case .done = status { true } else { false }
     }
@@ -244,7 +251,7 @@ struct SettingsView: View {
         Group {
             switch paste.status {
             case .idle:
-                Text(paste.text.isEmpty ? "" : "⌘↩ 로 고치기").foregroundStyle(.secondary)
+                EmptyView()
             case .working:
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
