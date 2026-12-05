@@ -818,3 +818,14 @@ final class CorrectionParserTests: XCTestCase {
         XCTAssertFalse(CorrectionParser.isPlausible(original: "hello", corrected: ""))
     }
 }
+
+final class ConnectionResultTests: XCTestCase {
+    func testOnly200IsConnected() {
+        XCTAssertEqual(ConnectionResult.from(status: 200, message: "무시"), .ok)
+        guard case let .failed(reason) = ConnectionResult.from(status: 401, message: "No auth credentials found") else {
+            return XCTFail("401 은 연결 안 됨")
+        }
+        XCTAssertTrue(reason.contains("401") && reason.contains("No auth"))
+        XCTAssertNotEqual(ConnectionResult.from(status: 0, message: ""), .ok, "응답이 없으면 연결 안 됨")
+    }
+}

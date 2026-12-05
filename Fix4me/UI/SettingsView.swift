@@ -11,6 +11,8 @@ final class SettingsModel {
     var keyInput = ""
     var message: String?
     var testing = false
+    /// 마지막 요청으로 본 연결 상태 (nil = 이번 실행에서 아직 모름). 교정·미리 교정·연결 확인 모두에서 갱신.
+    var connection: ConnectionResult?
     var hotKeysOK = true
     /// 교정 강도 — 바꾸면 즉시 저장, 다음 교정부터 적용 (didSet 안에서 자기 대입 금지: @Observable 재귀)
     var tab = LevelTab.current {
@@ -110,11 +112,14 @@ final class SettingsModel {
         keyInput = ""
         savedKeyHint = Self.keyHint()
         message = status == errSecSuccess ? "키를 키체인에 저장했어요" : "저장 실패 (OSStatus \(status))"
+        connection = nil
+        if status == errSecSuccess { testConnection() }   // 새 키는 바로 확인
     }
 
     func deleteKey() {
         Keychain.delete(Keychain.openRouterAccount)
         savedKeyHint = nil
+        connection = nil
         message = "키를 삭제했어요"
     }
 
@@ -133,12 +138,18 @@ final class SettingsModel {
                 let result = try await OpenRouterClient(apiKey: key).correct(sample, level: CorrectionLevel.current)
                 let s = (ContinuousClock.now - started).components
                 let secs = Double(s.seconds) + Double(s.attoseconds) / 1e18
-                message = result.isEmpty ? "응답이 비어 있어요" : String(format: "연결됨 · %.1f초", secs)
+                message = result.isEmpty ? "응답이 비어 있어요" : String(format: "응답 %.1f초", secs)
             } catch {
                 message = error.localizedDescription
             }
             testing = false
         }
+    }
+
+    /// 설정 창을 열었는데 이번 실행에서 연결을 아직 모르면 한 번 확인 (짧은 요청 1번)
+    func checkConnectionIfUnknown() {
+        guard connection == nil, !testing, savedKeyHint != nil else { return }
+        testConnection()
     }
 
     /// 키 원문은 보여주지 않고 끝 4자리만
@@ -167,13 +178,13 @@ struct SettingsView: View {
             }
             pasteBox
             // 같은 줄의 두 카드는 높이가 같다
-            pair { precompute.disabled(!model.isOn).opacity(model.isOn ? 1 : 0.5) } _: { dictionary }
+            pair { precompute } _: { dictionary }   // 끄기여도 설정은 늘 바꿀 수 있다 (사용자 요청)
             pair { shortcuts } _: { history }
             connection
         }
         .padding(20)
         .frame(width: 660)
-        .onAppear { model.startPolling(); model.refreshHistory() }
+        .onAppear { model.startPolling(); model.refreshHistory(); model.checkConnectionIfUnknown() }
         .onDisappear { model.stopPolling() }
         .confirmationDialog("교정 기록을 모두 지울까요? 되돌릴 수 없어요.", isPresented: $confirmingDelete) {
             Button("모두 지우기", role: .destructive) { model.deleteHistory() }
@@ -335,6 +346,7 @@ struct SettingsView: View {
         card("OpenRouter") {
             HStack {
                 if let hint = model.savedKeyHint, !editingKey {
+                    connectionBadge
                     Text("키 \(hint)")
                     Text(OpenRouterClient.defaultModel).foregroundStyle(.secondary)
                     Spacer()
@@ -357,6 +369,32 @@ struct SettingsView: View {
             .controlSize(.small)
             if model.savedKeyHint == nil || editingKey, let message = model.message { note(message) }
         }
+    }
+
+    /// 연결됨(초록 체크) · 안 됨(빨간 느낌표, 이유는 마우스를 올리면) · 확인 중 · 아직 모름
+    @ViewBuilder
+    private var connectionBadge: some View {
+        HStack(spacing: 4) {
+            if model.testing {
+                ProgressView().controlSize(.mini)
+                Text("확인 중").foregroundStyle(.secondary)
+            } else {
+                switch model.connection {
+                case .ok:
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Text("연결됨").foregroundStyle(.green)
+                case let .failed(reason):
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+                    Text("연결 안 됨").foregroundStyle(.red)
+                        .help(reason)
+                case nil:
+                    Image(systemName: "circle.dashed").foregroundStyle(.secondary)
+                    Text("확인 전").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .fixedSize()
+        .padding(.trailing, 4)
     }
 
     private func saveKey() {
