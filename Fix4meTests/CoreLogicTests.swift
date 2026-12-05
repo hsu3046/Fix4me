@@ -408,6 +408,12 @@ final class EditorTextTests: XCTestCase {
         XCTAssertTrue(EditorText.isSelection("가\u{00A0}나", of: "가 나"))
         XCTAssertTrue(EditorText.isSelection("가\n\n나", of: "가\n나"))     // 줄 사이를 다르게 잇는 앱
         XCTAssertFalse(EditorText.isSelection("가\n다", of: "가\n나"))
+        // 앞뒤 줄바꿈이 넘친 선택은 같지 않다 (붙여 넣으면 줄바꿈이 지워진다)
+        XCTAssertFalse(EditorText.isSelection("있을 것 같습니다.\n", of: "있을 것 같습니다."))
+        XCTAssertFalse(EditorText.isSelection("\n대부분은", of: "대부분은"))
+        XCTAssertFalse(EditorText.isSelection("가\n나\n", of: "가\n나"))
+        XCTAssertTrue(EditorText.isSelection("가\r\n나\n", of: "가\n나\n"))
+        XCTAssertFalse(EditorText.isSelection("\n", of: ""))
     }
 
     func testSameIgnoresOnlyRepresentation() {
@@ -415,6 +421,15 @@ final class EditorTextTests: XCTestCase {
         XCTAssertTrue(EditorText.same("가\u{00A0}나", "가 나"))
         XCTAssertFalse(EditorText.same("가 나", "가나"))
         XCTAssertFalse(EditorText.same("재밌미있지만", "재미있지만"))   // 신고된 깨진 글
+    }
+
+    func testOvershootByLineBreaksIsMeasured() {
+        XCTAssertEqual(EditorText.overshoot("같습니다.\n", of: "같습니다.").map { [$0.lead, $0.trail] }, [0, 1])
+        XCTAssertEqual(EditorText.overshoot("\r\n대부분은", of: "대부분은").map { [$0.lead, $0.trail] }, [2, 0])
+        XCTAssertEqual(EditorText.overshoot("\n가\n나\n\n", of: "가\n나\n").map { [$0.lead, $0.trail] }, [1, 1])
+        XCTAssertNil(EditorText.overshoot("같습니다", of: "같습니다."), "줄바꿈이 아닌 차이")
+        XCTAssertNil(EditorText.overshoot("다른 글\n", of: "같습니다."))
+        XCTAssertNil(EditorText.overshoot("같습니다.", of: "같습니다."), "넘치지 않음")
     }
 
     func testLineRange() {
