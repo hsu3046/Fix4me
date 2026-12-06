@@ -14,7 +14,7 @@
   → CorrectionParser        JSON 추출 + 길이 비율로 "대답/번역" 응답 차단
   → 스냅샷 대조              기다리는 동안 문단이 바뀌었으면 쓰지 않음
   → TextDiff.edits          줄 수가 같으면 바뀐 줄만, 다르면 한 구간 (안 바뀐 줄의 서식·멘션 보존)
-  → AXText.replace()        뒤에서부터. 줄 선택으로 위치를 맞춤 → **선택된 글 = 원문** 확인 → 쓰기(웹은 붙여넣기) → 글 전체가 예상과 같을 때만 성공
+  → AXText.replace()        뒤에서부터. 줄 선택으로 위치를 맞춤 → **선택된 글 = 원문** 확인(앞뒤 줄바꿈 개수까지) → 쓰기(웹은 붙여넣기) → 글 전체가 예상과 같을 때만 성공
   → HUD                     입력창 바깥의 한 줄 "✓ N곳 ⌃⌥Z" (1.5초, 마우스를 올리면 바뀐 내용을 펼침)
 ⌃⌥Z → 같은 입력창·같은 자리에 교정 결과가 그대로 있을 때만 원문으로 되돌림
 
@@ -22,37 +22,60 @@
   → 바뀐 섹션에서 이미 고친 문장(잠금)을 뺀 덩어리
   → 끝난 문장으로 끝나면 1.2초, 쓰는 중이면 3초 멈춘 뒤 덩어리를 통째로 전송 (다시 쓰기는 미리 안 함)
   → 모든 덩어리가 준비되면 왼쪽 막대 · 고친 적 없는 앱은 요청 30번 뒤 쉼 · 제외 앱·꺼짐이면 아무것도 안 보냄
+
+붙여넣기 교정 (설정 창, 교정 강도·끄기와 무관)
+  → 붙여 넣기만 받음 (쓰는 중이면 그 자리에, 결과가 보이는 중이면 칸을 비우고 새로 · 이전 원문은 잊음)
+  → [문법 교정] [문장 개선] [다시 쓰기] 또는 ⌘↩(마지막 버튼)
+       손대지 않은 결과가 보이는 중이면 원문에서 다시, 손으로 고쳤으면 그 글 그대로
+  → 8,000자 초과·키처럼 보이는 글은 보내지 않음
+  → Sectioner 로 나눠 4개씩 동시에 CorrectionPipeline (다시 쓰기 = 교정 → 다시 쓰기, 보호 구역은 그대로)
+       하나라도 실패하면 나머지를 취소하고 끝날 때까지 기다림 (다음 단계 요청을 보내지 않음)
+  → 칸에 고친 글 + 바뀐 부분 옅은 초록 · 클립보드에 복사 · 교정 기록(켜져 있으면, 앱 이름 Fix4me)
+  → 원문으로 = 칸과 클립보드 모두 원문, 기록은 되돌림으로
 ```
 
 ## 파일
 
+Mac 앱 (`Fix4me/`):
+
 | 경로 | 역할 |
 |---|---|
-| `Fix4me/App/main.swift`, `AppDelegate.swift` | 메뉴 막대 앱 수명주기, 단축키 등록, 설정 창 |
-| `Fix4me/App/CorrectionController.swift` | 교정·되돌리기 전체 흐름 (MainActor, 동시 실행 1개) |
-| `Fix4me/Core/AXText.swift` | Accessibility 읽기·쓰기·좌표, 붙여넣기 대체 경로 |
-| `Fix4me/Core/DoubleTap.swift` | ⌥ 두 번 누르기 판정(순수 로직)과 시스템 전체 감시 (키를 가로채지 않음) |
-| `Fix4me/Core/HotKeyCenter.swift` | Carbon `RegisterEventHotKey` 래퍼 |
-| `Shared/OpenRouterClient.swift` | 교정 요청 1회, 오류 원문(status·metadata.raw) 보존 |
-| `Fix4me/App/Precomputer.swift` | 미리 교정: 0.3초마다 감시. 끝난 문장으로 끝나면 1.2초, 쓰는 중이면 3초 멈춘 뒤 섹션(이미 고친 문장은 빼고)을 통째로 보냄. 다시 쓰기는 미리 안 함. 분당 30건 상한 |
-| `Shared/Sentences.swift`, `Fix4me/Core/AppRest.swift` | 문장 나누기(보내는 때·고친 문장 잠금), 고친 적 없는 앱은 저절로 쉬기(요청 30번) |
-| `Fix4me/App/CorrectionService.swift`, `Shared/CorrectionCache.swift` | 결과 캐시(메모리, 600개)와 진행 중 요청 공유, 잠근 문장을 뺀 덩어리 단위 |
-| `Shared/CorrectionPipeline.swift` | 강도별 호출 순서. 다시 쓰기는 교정 → 다시 쓰기 (교정 결과는 캐시 공유, 분당 상한에는 2건으로 셈) |
-| `Fix4me/UI/Indicator.swift`, `DiffText.swift`, `Core/IndicatorLayout.swift` | 고칠 문단 왼쪽 막대(위치를 모르면 모서리 배지), 롤오버 미리보기(원문 취소선 + 고친 글, 적용/무시) |
-| `Shared/PersonalDictionary.swift` | 개인 사전: 프롬프트 지시 + 어긴 줄은 원문으로 |
-| `Shared/Usage.swift`, `Fix4me/Core/UsageLedger.swift` | 요청별 토큰(시스템 기록, 하루쯤) + 날짜별 합계 `usage.json`(요청·미리 교정·적용·캐시·추정 비용, 글 없음, 600) |
-| `Fix4me/Core/History.swift`, `UI/HistoryView.swift` | 교정 기록(기본 꺼짐, 이 Mac 에만, 30일)과 보기 창 |
-| `Fix4me/Core/Evaluation.swift`, `App/DevCommands.swift`, `eval/cases.jsonl` | 채점 기준과 개발용 명령줄 |
-| `Fix4me/Core/FieldMemory.swift` | 최근 입력창 20개의 상태(메모리 전용)와 사용자의 입력/다른 글이 들어옴 구별 |
-| `Fix4me/Core/PrecomputeFilter.swift`, `Prefs.swift` | 보내지 않을 글 판정, 설정값·제외 앱 |
-| `Shared/Keychain.swift` | API 키 저장 (로그인 키체인) |
-| `Shared/EditorText.swift` | 입력창마다 다른 글·위치 표현 맞추기(줄바꿈·빈 줄 보정, 끼워 넣기 앵커, 조각 위치 합치기) |
-| `Shared/Sectioner.swift` | 규칙만으로 섹션 나누기: 줄 종류 → 경계 3단계 → 크기 맞추기, 참고 문맥(가까운 제목 + 앞 덩어리) |
-| `Fix4me/Core/TextScope.swift`, `TextDiff.swift`, `CorrectionParser.swift` | 순수 로직 (단위 테스트 대상) |
-| `Shared/CorrectionLevel.swift` | 교정 강도(교정·다듬기·다시 쓰기): 프롬프트 지시·길이 범위·저장 |
-| `Fix4me/UI/HUD.swift`, `Core/HUDLayout.swift` | 포커스를 빼앗지 않는 알림. 입력창 위 → 아래 → 안쪽 구석 → 화면 구석 |
-| `Fix4me/UI/SettingsView.swift` | 권한 상태·키 저장·연결 테스트 |
-| `Fix4me/App/PasteCorrector.swift`, `UI/PasteTextBox.swift` | 설정 창의 붙여넣기 교정: 붙여 넣으면 섹션별로 고쳐 칸에 보이고 클립보드에 복사, 원문으로 되돌리기. ⌘V 를 가로채려고 NSTextView 사용 |
+| `App/main.swift`, `App/AppDelegate.swift` | 메뉴 막대 앱 수명주기, 단축키 등록, 설정 창, 연결 상태 받기 |
+| `App/CorrectionController.swift` | 교정·되돌리기 전체 흐름 (MainActor, 동시 실행 1개) |
+| `App/CorrectionService.swift` | 결과 캐시와 진행 중 요청 공유, 잠근 문장을 뺀 덩어리 단위. '끄기'면 여기서 모든 요청을 막는다 |
+| `App/Precomputer.swift` | 미리 교정: 0.3초마다 감시. 끝난 문장으로 끝나면 1.2초, 쓰는 중이면 3초 멈춘 뒤 섹션(이미 고친 문장은 빼고)을 통째로 보냄. 다시 쓰기는 미리 안 함. 분당 30건 상한 |
+| `App/PasteCorrector.swift`, `UI/PasteTextBox.swift` | 설정 창의 붙여넣기 교정: 강도 버튼 셋으로 섹션별로 고쳐 칸에 보이고 클립보드에 복사, 원문으로 되돌리기. 붙여넣기를 구별하려고 NSTextView(`paste` 재정의, ⌘↩, 칸 전용 UndoManager) |
+| `App/DevCommands.swift`, `App/Lab.swift`, `Core/Evaluation.swift` | 개발용 명령줄(`--compare`·`--evaluate`·`--usage` 등), 비용·판단기 실험(`--lab`, 집계만), 채점 기준 |
+| `Core/AXText.swift` | Accessibility 읽기·쓰기·좌표, 붙여넣기 대체 경로. 쓰기 전 선택 확인은 `EditorText` |
+| `Core/WriteDiagnosis.swift` | 쓰기가 예상과 다를 때 위치·길이·줄바꿈 수·글자 종류만 `write` 기록에 (글 내용 없음) |
+| `Core/DoubleTap.swift` | ⌥ 두 번 누르기 판정(순수 로직)과 시스템 전체 감시 (키를 가로채지 않음) |
+| `Core/HotKeyCenter.swift` | Carbon `RegisterEventHotKey` 래퍼 |
+| `Core/TextScope.swift` | 교정 범위 정하기(선택 > 바뀐 섹션 > 커서 섹션 / 모든 섹션), 처리한 문단 기준선 |
+| `Core/FieldMemory.swift` | 최근 입력창 20개의 상태(메모리 전용)와 사용자의 입력/다른 글이 들어옴 구별 |
+| `Core/AppRest.swift` | 고친 적 없는 앱은 저절로 쉬기(요청 30번) |
+| `Core/PrecomputeFilter.swift`, `Core/Prefs.swift` | 보내지 않을 글 판정(비밀번호·검색창·키처럼 보이는 글), 설정값·제외 앱 |
+| `Core/History.swift`, `UI/HistoryView.swift` | 교정 기록(기본 꺼짐, 이 Mac 에만, 30일)과 보기 창 |
+| `Core/UsageLedger.swift` | 날짜별 합계 `usage.json`(요청·미리 교정·적용·캐시·추정 비용, 글 없음, 600) |
+| `UI/Indicator.swift`, `Core/IndicatorLayout.swift` | 고칠 문단 왼쪽 막대(위치를 모르면 모서리 배지), 롤오버 미리보기(원문 취소선 + 고친 글, 적용/무시) |
+| `UI/HUD.swift`, `Core/HUDLayout.swift` | 포커스를 빼앗지 않는 알림. 입력창 위 → 아래 → 안쪽 구석 → 화면 구석 |
+| `UI/SettingsView.swift` | 설정 창 한 화면: 권한, 강도·범위 탭, 붙여넣기 교정, 단축키, 미리 교정, 개인 사전, 기록, 키와 연결 표시(연결됨·연결 안 됨·확인 전) |
+
+Mac·iPhone 공용 (`Shared/`):
+
+| 경로 | 역할 |
+|---|---|
+| `OpenRouterClient.swift` | 교정 요청 1회, 오류 원문(status·metadata.raw) 보존, 응답 상태를 연결 상태로 보고 |
+| `CorrectionPipeline.swift` | 강도별 호출 순서. 다시 쓰기는 교정 → 다시 쓰기 (교정 결과는 캐시 공유, 분당 상한에는 2건으로 셈). 단축키·붙여넣기·iPhone 모두 이것을 거친다 |
+| `CorrectionLevel.swift` | 교정 강도(문법 교정·문장 개선·다시 쓰기): 프롬프트 지시·생각 단계 여부·길이 범위·저장 |
+| `CorrectionParser.swift` | JSON 추출 + 길이 비율로 "대답/번역" 응답 차단 |
+| `CorrectionCache.swift` | 결과 캐시(메모리, 600개) |
+| `Sectioner.swift` | 규칙만으로 섹션 나누기: 줄 종류 → 경계 3단계 → 크기 맞추기, 참고 문맥(가까운 제목 + 앞 덩어리) |
+| `Sentences.swift` | 문장 나누기(보내는 때·고친 문장 잠금) |
+| `TextDiff.swift`, `DiffText.swift` | 편집 계산(줄 단위·한 구간·단어 단위 조각), 미리보기·알림의 취소선/강조 글 |
+| `EditorText.swift` | 입력창마다 다른 글·위치 표현 맞추기: 줄바꿈·빈 줄 보정, 선택 확인(`isSelection` 은 앞뒤 줄바꿈 개수까지, 줄 맞추기용 `isLineSelection` 은 뒤 넘침 허용), 넘침 줄이기(`overshoot`), 공백 끝 넓히기(`solidEdges`) |
+| `PersonalDictionary.swift` | 개인 사전: 프롬프트 지시 + 어긴 줄은 원문으로 |
+| `Usage.swift` | 요청별 토큰(시스템 기록, 하루쯤), 연결 상태(`ConnectionResult`: 200 = 연결됨, 취소는 무시) |
+| `Keychain.swift`, `SharedStore.swift` | API 키 저장(로그인 키체인), 설정 저장소(Mac = UserDefaults, iPhone = 공유 키체인 `KeychainSettings`) |
 
 ## iPhone 교정 키보드
 
@@ -98,7 +121,8 @@ Mac:
 
 ```bash
 ./scripts/build.sh        # xcodegen → xcodebuild → Apple Development 인증서 서명 → dist/Fix4me.app
-xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test
+xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-06 기준 173개)
+xcodebuild -project Fix4me.xcodeproj -scheme Fix4meiOS -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build   # iPhone 쪽 컴파일만 확인 (서명 없이)
 dist/Fix4me.app/Contents/MacOS/Fix4me --compare "비교할 문장"   # 세 강도 결과 비교 (개발용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --sections 파일               # LLM 없이 섹션 경계만 출력 (개발용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --evaluate eval/cases.jsonl --repeat 2   # 정해 둔 글로 채점
@@ -107,18 +131,23 @@ dist/Fix4me.app/Contents/MacOS/Fix4me --usage                                 # 
 dist/Fix4me.app/Contents/MacOS/Fix4me --cache-check                           # 강도별 지시문 토큰과 캐시 적중
 dist/Fix4me.app/Contents/MacOS/Fix4me --lab / --compare-sentences --judge     # 비용·판단기·문장별 실험 (기록의 글을 전송, 집계만)
 /usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "usage"'   # 요청별 토큰·캐시 (글 없음)
+/usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "write"'   # 쓰기 어긋남 진단 (mismatch·selection overshoot, 글 없음)
 ```
 
 - `Fix4me.xcodeproj` 는 `project.yml` 에서 생성 (커밋 안 함).
 - 앱 아이콘은 `Fix4me/AppIcon.icon` (Icon Composer). 빌드가 macOS 26+ 용 Assets.car 와 예전 macOS 용 icns 를 함께 만든다.
 - ad-hoc 서명은 빌드마다 서명 신원이 바뀌어 손쉬운 사용 권한이 풀린다 → 고정 인증서로 서명. 다른 인증서는 `FIX4ME_SIGN_ID`.
 - 샌드박스 없음 (Accessibility·이벤트 게시가 필요해 Mac App Store 배포 불가 — 본인 전용이라 무관).
+- `-only-testing:` 으로 시험 클래스를 고를 때 이름을 정확히 (`Fix4meTests/EditorTextTests`). 이름이 틀리면 시험 0개로 "성공"한다.
+- `assets/` 는 커밋하지 않는다(로컬 작업용).
 
 ## 다음 단계
 
-1. 비용 절감의 실제 효과 확인 (`usage` 기록: 요청 수·캐시 적중·적용률)
-2. 앱별 쓰기 방식 기억 (AX 직접 쓰기가 안 되는 앱은 처음부터 붙여넣기)
-3. iPhone 실기기 확인 (읽는 속도, 앱별 동작)
+1. 실사용 확인: 웹 입력창(X·댓글 칸) 줄바꿈 수정, 붙여넣기 교정 칸, 연결 표시. 어긋나면 `write` 기록부터 본다
+2. 비용 절감의 실제 효과 확인 (`--usage`: 요청 수·캐시 적중·적용률)
+3. 앱별 쓰기 방식 기억 (AX 직접 쓰기가 안 되는 앱은 처음부터 붙여넣기)
+4. iPhone 실기기 확인 (읽는 속도, 앱별 동작)
+5. Apple 클라우드 모델(PCC) 재측정 — Small Business Program 승인과 권한 신청 대기 중
 
 ## 미리 교정 규칙
 
@@ -131,6 +160,7 @@ dist/Fix4me.app/Contents/MacOS/Fix4me --lab / --compare-sentences --judge     # 
 
 - **웹 편집기(contenteditable·Draft.js)의 위치** (시험용 Chromium 실측): 글에는 줄바꿈을 넣어 주면서 위치에는 세지 않고, 빈 줄은 글에서 빼면서 위치에는 센다. 접근성 쓰기는 성공이라 답하고 무시한다(뒤에 있는 창에서 확인). 글자 위치(BoundsForRange)는 nil. → 선택된 글을 읽어 확인하고, 글 조각의 위치로 막대를 그린다.
   - 빈 줄이 글에서 빠지므로 **웹 편집기에서는 빈 줄로 섹션이 나뉘지 않는다.**
+- **웹 입력창(X 등)의 선택은 줄바꿈 하나만큼 넘칠 수 있다** (2026-12-05 진단 기록으로 확정). 확인할 때 끝 줄바꿈을 지우고 비교하면 넘친 선택이 통과해, 붙여 넣는 순간 문단이 붙는다("같습니다.대부분은"). → 쓰기 직전 확인(`isSelection`)은 앞뒤 줄바꿈 개수까지 비교하고, 넘쳤으면 넘친 만큼 줄여서(`overshoot`, 앞뒤 모두) 다시 선택·확인한다. 그 앞의 줄 맞추기(`isLineSelection`)는 뒤 넘침만 받는다(시작 위치는 맞으므로). 앞으로 넘친 줄 선택은 시작이 어긋난 것이라 받지 않는다.
 - 막대가 안 뜨는 이유: `/usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "status"'` (앱과 이유만, 글 내용 없음)
 
 - **손쉬운 사용을 켰는데 "필요함"이 남는다는 보고 (2026-11-25, 원인 미확정)**: 항목 재허용·앱 재시작 뒤 정상. 실행 중 프로세스도 tccd 에서 허용 응답을 받았으므로 "프로세스가 옛 값을 붙잡는다"는 설명은 맞지 않는다.

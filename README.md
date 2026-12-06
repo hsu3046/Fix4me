@@ -37,6 +37,7 @@ You write to people in three languages, and every message costs you a second loo
 - **Works in sections, not walls of text** — Headings, dividers, blank lines, lists and line-break habits are recognised by plain rules, so only the part you changed is sent.
 - **Leaves the wrong things alone** — Code blocks, tables, quotes, signatures and bare links are skipped, and your personal dictionary protects names and terms.
 - **Never overwrites newer typing** — If the text changed while a correction was on its way, nothing is written.
+- **Fixes pasted text too** — Paste text from anywhere into the box in settings, pick a strength, and the fixed text is already on your clipboard.
 - **Undoes in one step** — `⌃⌥Z` restores the last correction as long as it is still in place.
 - **Keeps a private history, if you want one** — Off by default, stored only on your Mac, deleted after 30 days.
 - **Works on iPhone too** — A correction-only keyboard: switch to it with 🌐, and *Proofread* fixes the text and returns you to your usual keyboard by itself; *Polish* and *Rewrite* show a preview first.
@@ -89,7 +90,7 @@ Use another certificate with `FIX4ME_SIGN_ID="certificate name" ./scripts/build.
 
 1. In the settings window, press **권한 요청** and turn Fix4me on in *System Settings → Privacy & Security → Accessibility*.
 2. Paste your OpenRouter key and press **저장**. It goes into your Keychain. The app does not read `.env` files.
-3. Press **연결 테스트** to check the connection.
+3. A green check with **연결됨** (connected) appears next to the key once a request succeeds. Press **연결 확인** to check it again; a red mark means the last request failed — hover over it for the reason.
 
 If the permission still shows as missing, quit and reopen the app.
 
@@ -125,13 +126,14 @@ Type with your usual keyboard, hold 🌐 and pick Fix4me. It reads the section a
 
 | Setting | Options |
 |---------|---------|
-| Strength (교정 강도) | Off · Proofread · Polish · Rewrite (also on iPhone). *Off* sends nothing and changes nothing |
+| Strength (교정 강도) | Off · Proofread (문법 교정) · Polish (문장 개선) · Rewrite (다시 쓰기), also on iPhone. *Off* stops background preparation and the shortcut; *Paste to fix* still works |
 | Scope (교정 범위) | Automatic · Section at cursor · All sections |
 | Paste to fix (붙여넣기 교정) | Paste text into the box, then press *Proofread · Polish · Rewrite* (independent of Strength, works even when *Off*). The result is copied, so just `⌘V` where you need it. Another button re-fixes from the original. Changed parts are tinted; *원문으로* puts the original back in the box and clipboard; `⌘↩` = last button |
 | Shortcut (단축키) | Double-tap `⌥` or `⌃⌥F`; only the chosen one is active |
 | Background preparation (미리 교정) | On/off, bar on/off, excluded apps (or turn it off for the current app from the menu bar) |
 | Personal dictionary (개인 사전) | One word per line; never changed |
 | History (교정 기록) | Off by default; view or delete everything |
+| Connection (연결) | Shown beside the key: connected · not connected · not checked yet, from the last request |
 
 ---
 
@@ -146,6 +148,8 @@ Type with your usual keyboard, hold 🌐 and pick Fix4me. It reads the section a
 - Text that looks like an API key or token, and single unbroken strings
 - Sections you haven't changed since focusing the field
 - Excluded apps: terminals, password managers and code editors by default
+
+**Paste to fix** sends the text in the box only when you press one of its buttons, split into sections the same way (code, quotes and links stay out). Text over 8,000 characters or text that looks like a key is not sent.
 
 **iPhone.** The keyboard sends text when you open it, not while you type elsewhere. iOS never offers third-party keyboards in password fields.
 
