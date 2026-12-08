@@ -469,6 +469,40 @@ final class EditorTextTests: XCTestCase {
         XCTAssertEqual(edge.range, NSRange(location: 0, length: 0))
     }
 
+    /// X 에서 줄 끝까지 바꾸면 선택 끝이 아랫줄 시작에 잡혀 붙여 넣을 때 두 줄이 합쳐졌다 (2026-12-08 write 기록 2건)
+    func testEditsStopShortOfLineEnd() {
+        let t = "it have a name of plurar.\nIt is slow."
+        // 단어 단위 편집이 줄 끝 마침표까지 품은 경우 (기록: 붙여 넣는 글 양 끝이 글자, 바로 뒤가 줄바꿈)
+        let word = TextEdit(range: (t as NSString).range(of: "plurar."), text: "plural.")
+        let edit = [EditorText.offLineEnd(EditorText.solidEdges(EditorText.anchored(word, in: t), in: t), in: t)]
+        let end = NSMaxRange(edit[0].range)
+        XCTAssertNotEqual((t as NSString).character(at: end), 0x0A, "선택이 줄 끝에 닿지 않는다")
+        XCTAssertEqual(TextDiff.apply(edit, to: t), "it have a name of plural.\nIt is slow.")
+        // 끝 글자가 바뀌면(마침표 붙이기) 뺄 수 없다 → 그대로 (붙여 넣은 뒤 되살리기가 맡는다)
+        let add = TextEdit(range: NSRange(location: 0, length: 7), text: "passive.")
+        XCTAssertEqual(EditorText.offLineEnd(add, in: "passive\n3."), add)
+        // 빼고 나면 공백으로 끝나는 경우·한 글자뿐인 경우·줄 끝이 아닌 경우는 그대로
+        let space = TextEdit(range: NSRange(location: 0, length: 3), text: "a .")
+        XCTAssertEqual(EditorText.offLineEnd(space, in: "a,.\nb"), space)
+        let single = TextEdit(range: NSRange(location: 0, length: 1), text: ".")
+        XCTAssertEqual(EditorText.offLineEnd(single, in: ",\nb"), single)
+        let middle = TextEdit(range: NSRange(location: 0, length: 2), text: "ab")
+        XCTAssertEqual(EditorText.offLineEnd(middle, in: "xb c\nd"), middle)
+        // 이모지 끝 글자도 통째로
+        let emoji = TextEdit(range: NSRange(location: 0, length: 3), text: "b😀")
+        XCTAssertEqual(EditorText.offLineEnd(emoji, in: "a😀\nc"), TextEdit(range: NSRange(location: 0, length: 1), text: "b"))
+    }
+
+    func testLostBreakIsOnlyTheNewlineRightAfterThePaste() {
+        let expected = "slow and passive.\n3. Dumb."
+        let end = (expected as NSString).range(of: "\n").location
+        XCTAssertTrue(EditorText.lostBreak(expected: expected, now: "slow and passive.3. Dumb.", at: end))
+        XCTAssertFalse(EditorText.lostBreak(expected: expected, now: "slow and passive.3. Dumb", at: end), "다른 차이가 더 있으면 아니다")
+        XCTAssertFalse(EditorText.lostBreak(expected: expected, now: "slow and passive.3. Dumb.", at: end - 1), "그 자리가 아니면 아니다")
+        XCTAssertFalse(EditorText.lostBreak(expected: expected, now: expected, at: end))
+        XCTAssertFalse(EditorText.lostBreak(expected: "passive.\n3.", now: "passive\n3.", at: 7), "빠진 것이 줄바꿈이 아니면 아니다")
+    }
+
     func testDiagnosisDescribesWithoutText() {
         let value = "느꼈다.2026년", edit = TextEdit(range: NSRange(location: 3, length: 1), text: ". ")
         let expected = "느꼈다. 2026년", now = "느꼈다.2026년"

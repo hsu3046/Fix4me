@@ -281,9 +281,34 @@ enum AXText {
         }
         if case .done = last { return .done(.paste, mapping) }
         if last == .mismatch, let now = currentValue(element) {
-            writeLog.notice("mismatch \(WriteDiagnosis.describe(value: value, expected: expected, now: now, edit: edit, mapping: mapping), privacy: .public)")
+            // 붙여 넣은 자리 바로 뒤 줄바꿈만 사라졌으면(줄이 합쳐짐) 확인을 거쳐 되살린다
+            let end = edit.range.location + (edit.text as NSString).length
+            if EditorText.lostBreak(expected: expected, now: now, at: end) {
+                let restored = await restoreBreak(in: element, now: now, at: end, expected: expected)
+                writeLog.notice("joined lines at edit end — restore \(restored ? "ok" : "failed", privacy: .public)")
+                if restored { return .done(.paste, mapping) }
+            }
+            let after = currentValue(element) ?? now   // 되살리다 실패했으면 그 뒤의 글로
+            writeLog.notice("mismatch \(WriteDiagnosis.describe(value: value, expected: expected, now: after, edit: edit, mapping: mapping), privacy: .public)")
         }
         return last ?? .mismatch
+    }
+
+    /// 합쳐진 줄을 되돌린다: 붙여 넣은 글의 마지막 글자를 선택해(줄 끝이 아니라 위치가 분명하다) 확인한 뒤
+    /// 그 글자 + 줄바꿈을 붙여 넣는다. 글 전체가 예상과 같아질 때만 성공. 아니면 손대지 않은 채(또는 ⌘Z 안내로) 끝난다.
+    private static func restoreBreak(in element: AXUIElement, now: String, at end: Int, expected: String) async -> Bool {
+        let ns = now as NSString
+        guard end > 0, end < ns.length, ns.character(at: end) != 0x0A else { return false }   // 뒤가 또 줄 끝이면 위치가 모호하다
+        let last = ns.rangeOfComposedCharacterSequence(at: end - 1)
+        let char = ns.substring(with: last)
+        guard NSMaxRange(last) == end, !char.contains(where: \.isNewline), !char.allSatisfy(\.isWhitespace),
+              isFocused(element), await selectVerified(last, original: char, value: now, in: element) != nil else { return false }
+        await paste(char + "\n")
+        for _ in 0..<12 {
+            if let v = currentValue(element), EditorText.same(v, expected) { return true }
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        return false
     }
 
     /// 붙여 넣은 뒤 글이 0.15초 넘게 그대로일 때까지 (최대 1.2초)

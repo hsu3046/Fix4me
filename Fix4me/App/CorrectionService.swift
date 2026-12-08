@@ -83,6 +83,14 @@ final class CorrectionService {
         return units
     }
 
+    /// 단축키·적용용: 준비된 섹션 결과. 단 **모든 문장이 잠겨 있으면 nil** — 보낼 덩어리가 없어 원문이 그대로
+    /// "준비된 결과"가 되면, 어긋나게 들어간 글도 다시 눌러 고칠 수 없다(늘 "고칠 곳 없음"). 단축키는 잠금과
+    /// 상관없이 다시 고친다는 결정대로 섹션을 새로 보내게 한다. 미리 교정은 그대로 `cachedSection` 을 쓴다.
+    func readySection(_ section: String, level: CorrectionLevel, locked: (String) -> Bool = { _ in false }) -> String? {
+        guard !Self.units(of: section, locked: locked).isEmpty else { return nil }
+        return cachedSection(section, level: level, locked: locked)
+    }
+
     /// 모든 덩어리가 준비됐으면 섹션 결과 (잠근 문장과 짧은 덩어리는 그대로)
     func cachedSection(_ section: String, level: CorrectionLevel, locked: (String) -> Bool = { _ in false }) -> String? {
         let ns = section as NSString

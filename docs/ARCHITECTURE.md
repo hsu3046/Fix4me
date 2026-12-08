@@ -42,7 +42,7 @@ Mac 앱 (`Fix4me/`):
 |---|---|
 | `App/main.swift`, `App/AppDelegate.swift` | 메뉴 막대 앱 수명주기, 단축키 등록, 설정 창, 연결 상태 받기 |
 | `App/CorrectionController.swift` | 교정·되돌리기 전체 흐름 (MainActor, 동시 실행 1개) |
-| `App/CorrectionService.swift` | 결과 캐시와 진행 중 요청 공유, 잠근 문장을 뺀 덩어리 단위. '끄기'면 여기서 모든 요청을 막는다 |
+| `App/CorrectionService.swift` | 결과 캐시와 진행 중 요청 공유, 잠근 문장을 뺀 덩어리 단위(단축키는 전부 잠긴 섹션도 새로 보냄 `readySection`). '끄기'면 여기서 모든 요청을 막는다 |
 | `App/Precomputer.swift` | 미리 교정: 0.3초마다 감시. 끝난 문장으로 끝나면 1.2초, 쓰는 중이면 3초 멈춘 뒤 섹션(이미 고친 문장은 빼고)을 통째로 보냄. 다시 쓰기는 미리 안 함. 분당 30건 상한 |
 | `App/PasteCorrector.swift`, `UI/PasteTextBox.swift` | 설정 창의 붙여넣기 교정: 강도 버튼 셋으로 섹션별로 고쳐 칸에 보이고 클립보드에 복사, 원문으로 되돌리기. 붙여넣기를 구별하려고 NSTextView(`paste` 재정의, ⌘↩, 칸 전용 UndoManager) |
 | `App/DevCommands.swift`, `App/Lab.swift`, `Core/Evaluation.swift` | 개발용 명령줄(`--compare`·`--evaluate`·`--usage` 등), 비용·판단기 실험(`--lab`, 집계만), 채점 기준 |
@@ -72,7 +72,7 @@ Mac·iPhone 공용 (`Shared/`):
 | `Sectioner.swift` | 규칙만으로 섹션 나누기: 줄 종류 → 경계 3단계 → 크기 맞추기, 참고 문맥(가까운 제목 + 앞 덩어리) |
 | `Sentences.swift` | 문장 나누기(보내는 때·고친 문장 잠금) |
 | `TextDiff.swift`, `DiffText.swift` | 편집 계산(줄 단위·한 구간·단어 단위 조각), 미리보기·알림의 취소선/강조 글 |
-| `EditorText.swift` | 입력창마다 다른 글·위치 표현 맞추기: 줄바꿈·빈 줄 보정, 선택 확인(`isSelection` 은 앞뒤 줄바꿈 개수까지, 줄 맞추기용 `isLineSelection` 은 뒤 넘침 허용), 넘침 줄이기(`overshoot`), 공백 끝 넓히기(`solidEdges`) |
+| `EditorText.swift` | 입력창마다 다른 글·위치 표현 맞추기: 줄바꿈·빈 줄 보정, 선택 확인(`isSelection` 은 앞뒤 줄바꿈 개수까지, 줄 맞추기용 `isLineSelection` 은 뒤 넘침 허용), 넘침 줄이기(`overshoot`), 공백 끝 넓히기(`solidEdges`), 줄 끝 피하기(`offLineEnd`), 합쳐진 줄 알아보기(`lostBreak`) |
 | `PersonalDictionary.swift` | 개인 사전: 프롬프트 지시 + 어긴 줄은 원문으로 |
 | `Usage.swift` | 요청별 토큰(시스템 기록, 하루쯤), 연결 상태(`ConnectionResult`: 200 = 연결됨, 취소는 무시) |
 | `Keychain.swift`, `SharedStore.swift` | API 키 저장(로그인 키체인), 설정 저장소(Mac = UserDefaults, iPhone = 공유 키체인 `KeychainSettings`) |
@@ -121,7 +121,7 @@ Mac:
 
 ```bash
 ./scripts/build.sh        # xcodegen → xcodebuild → Apple Development 인증서 서명 → dist/Fix4me.app
-xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-06 기준 173개)
+xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-08 기준 176개)
 xcodebuild -project Fix4me.xcodeproj -scheme Fix4meiOS -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build   # iPhone 쪽 컴파일만 확인 (서명 없이)
 dist/Fix4me.app/Contents/MacOS/Fix4me --compare "비교할 문장"   # 세 강도 결과 비교 (개발용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --sections 파일               # LLM 없이 섹션 경계만 출력 (개발용)
@@ -161,6 +161,7 @@ dist/Fix4me.app/Contents/MacOS/Fix4me --lab / --compare-sentences --judge     # 
 - **웹 편집기(contenteditable·Draft.js)의 위치** (시험용 Chromium 실측): 글에는 줄바꿈을 넣어 주면서 위치에는 세지 않고, 빈 줄은 글에서 빼면서 위치에는 센다. 접근성 쓰기는 성공이라 답하고 무시한다(뒤에 있는 창에서 확인). 글자 위치(BoundsForRange)는 nil. → 선택된 글을 읽어 확인하고, 글 조각의 위치로 막대를 그린다.
   - 빈 줄이 글에서 빠지므로 **웹 편집기에서는 빈 줄로 섹션이 나뉘지 않는다.**
 - **웹 입력창(X 등)의 선택은 줄바꿈 하나만큼 넘칠 수 있다** (2026-12-05 진단 기록으로 확정). 확인할 때 끝 줄바꿈을 지우고 비교하면 넘친 선택이 통과해, 붙여 넣는 순간 문단이 붙는다("같습니다.대부분은"). → 쓰기 직전 확인(`isSelection`)은 앞뒤 줄바꿈 개수까지 비교하고, 넘쳤으면 넘친 만큼 줄여서(`overshoot`, 앞뒤 모두) 다시 선택·확인한다. 그 앞의 줄 맞추기(`isLineSelection`)는 뒤 넘침만 받는다(시작 위치는 맞으므로). 앞으로 넘친 줄 선택은 시작이 어긋난 것이라 받지 않는다.
+- **줄 끝에서 끝나는 선택은 아랫줄 시작에 잡힐 수 있다** (2026-12-08, X). 선택된 글은 같아 보여 확인을 통과하고 붙여 넣으면 줄이 합쳐진다 → 같은 끝 글자를 빼 줄 끝에 닿지 않게(`offLineEnd`), 그래도 합쳐지면 마지막 글자 + 줄바꿈으로 되살리고 다시 확인(`lostBreak`, `AXText.restoreBreak`).
 - 막대가 안 뜨는 이유: `/usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "status"'` (앱과 이유만, 글 내용 없음)
 
 - **손쉬운 사용을 켰는데 "필요함"이 남는다는 보고 (2026-11-25, 원인 미확정)**: 항목 재허용·앱 재시작 뒤 정상. 실행 중 프로세스도 tccd 에서 허용 응답을 받았으므로 "프로세스가 옛 값을 붙잡는다"는 설명은 맞지 않는다.

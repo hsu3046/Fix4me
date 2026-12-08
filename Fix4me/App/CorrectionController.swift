@@ -91,7 +91,7 @@ final class CorrectionController {
 
         let place = AXText.visibleFrame(field.element)
         let originals = targets.map { value.substring(with: $0) }
-        if originals.contains(where: { service.cachedSection($0, level: level, locked: { [precomputer] in precomputer.locked($0, in: field.element) }) == nil }) {
+        if originals.contains(where: { service.readySection($0, level: level, locked: { [precomputer] in precomputer.locked($0, in: field.element) }) == nil }) {
             hud.show(.working(level.workingTitle), near: place)
         }
 
@@ -231,7 +231,7 @@ final class CorrectionController {
             let tasks = batch.map { i in
                 let context = Sectioner.context(before: ranges[i], in: value)
                 // 미리 준비한 결과(이미 고친 문장 + 새로 쓴 부분)가 있으면 그것을, 없으면 섹션 통째로
-                if let ready = service.cachedSection(originals[i], level: level, locked: { [precomputer] in precomputer.locked($0, in: element) }) {
+                if let ready = service.readySection(originals[i], level: level, locked: { [precomputer] in precomputer.locked($0, in: element) }) {
                     return Task { () async throws -> String in ready }
                 }
                 return Task { try await service.correctSection(originals[i], level: level, before: context) }
@@ -253,8 +253,8 @@ final class CorrectionController {
         var result = Written(), current = value
         for raw in edits.reversed() {
             guard let now = AXText.currentValue(element), EditorText.same(now, current) else { break }
-            // 위치를 확인할 수 있게(길이 0 금지), 붙여 넣는 글 양 끝에 공백이 없게
-            let edit = EditorText.solidEdges(EditorText.anchored(raw, in: current), in: current)
+            // 위치를 확인할 수 있게(길이 0 금지), 붙여 넣는 글 양 끝에 공백이 없게, 줄 끝에 닿지 않게
+            let edit = EditorText.offLineEnd(EditorText.solidEdges(EditorText.anchored(raw, in: current), in: current), in: current)
             switch await AXText.replace(in: element, edit: edit, value: current) {
             case let .done(method, mapping):
                 if method == .paste { result.method = .paste }

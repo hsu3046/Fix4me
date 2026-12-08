@@ -114,6 +114,31 @@ enum EditorText {
         return TextEdit(range: range, text: new)
     }
 
+    /// 바꿀 범위가 줄 끝(바로 뒤가 줄바꿈)에서 끝나면, 원문과 고친 글의 같은 끝 글자를 빼서 줄 끝에 닿지 않게 한다.
+    /// 웹 입력창(X 등)은 위치에 줄바꿈을 세지 않아 "윗줄 끝"과 "아랫줄 시작"이 같은 위치다 → 선택 끝이 아랫줄
+    /// 시작에 잡히면 선택된 글은 원문과 같아 보이는데, 붙여 넣는 순간 두 줄이 합쳐진다 (2026-12-08 write 기록 2건:
+    /// 고친 곳 바로 뒤 줄바꿈 하나만 사라짐). 끝 글자가 다르면(줄 끝에 마침표를 붙이는 등) 그대로 둔다.
+    static func offLineEnd(_ edit: TextEdit, in text: String) -> TextEdit {
+        let ns = text as NSString, end = NSMaxRange(edit.range)
+        guard end < ns.length, ns.character(at: end) == 0x0A, edit.range.length > 0, !edit.text.isEmpty else { return edit }
+        let last = ns.rangeOfComposedCharacterSequence(at: end - 1)
+        let oldLast = ns.substring(with: last)
+        guard last.location > edit.range.location, edit.text.hasSuffix(oldLast), edit.text.count > 1,
+              !oldLast.contains(where: \.isNewline) else { return edit }
+        let new = String(edit.text.dropLast())
+        // 남는 글이 공백으로 끝나면 웹 입력창이 그 공백을 버린다 (solidEdges 와 같은 이유)
+        guard let tail = new.last, !tail.isWhitespace else { return edit }
+        return TextEdit(range: NSRange(location: edit.range.location, length: last.location - edit.range.location), text: new)
+    }
+
+    /// 붙여 넣은 뒤의 글이 "예상한 글에서 붙여 넣은 자리 바로 뒤 줄바꿈 하나만 빠진" 것인지 (줄이 합쳐짐).
+    /// end = 예상한 글에서 붙여 넣은 글이 끝나는 위치 (UTF-16).
+    static func lostBreak(expected: String, now: String, at end: Int) -> Bool {
+        let ns = expected as NSString
+        guard end > 0, end < ns.length, ns.character(at: end) == 0x0A else { return false }
+        return same(ns.replacingCharacters(in: NSRange(location: end, length: 1), with: ""), now)
+    }
+
     /// 넣기만 하는 편집(길이 0)은 선택으로 위치를 확인할 수 없다 → 같은 줄의 옆 글자를 품어 바꾸기로 만든다.
     static func anchored(_ edit: TextEdit, in text: String) -> TextEdit {
         guard edit.range.length == 0 else { return edit }

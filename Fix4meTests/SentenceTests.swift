@@ -108,6 +108,18 @@ final class SentenceServiceTests: XCTestCase {
         XCTAssertEqual(s.cachedSection("짧음. 고친 문장 않 바꿈.", level: .polish, locked: locked), "짧음. 고친 문장 않 바꿈.", "짧은 덩어리는 그대로")
     }
 
+    /// 어긋나게 들어간 글은 통째로 잠긴다 → 단축키가 "준비된 결과(= 원문)"로 보면 늘 "고칠 곳 없음"이었다
+    func testShortcutResendsWhenEverySentenceIsLocked() {
+        let s = service()
+        let section = "고친 문장 않 바꿈. 또 고친 문장."
+        let all: (String) -> Bool = { _ in true }
+        XCTAssertEqual(s.cachedSection(section, level: .polish, locked: all), section, "미리 교정에는 그대로 '준비됨'")
+        XCTAssertNil(s.readySection(section, level: .polish, locked: all), "단축키는 새로 보낸다")
+        let some: (String) -> Bool = { $0 == "고친 문장 않 바꿈." }
+        XCTAssertEqual(s.readySection("고친 문장 않 바꿈. 짧음.", level: .polish, locked: some), "고친 문장 않 바꿈. 짧음.",
+                       "열린 덩어리가 있으면 예전과 같다")
+    }
+
     func testRewriteGoesWholeAndOffSendsNothing() async throws {
         let s = service()
         _ = try await s.correctSection("첫 문장. 둘째 문장.", level: .rewrite, before: "")
