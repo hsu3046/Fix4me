@@ -171,7 +171,7 @@ final class CorrectionController {
             return
         }
         guard !applied.edits.isEmpty else {
-            hud.show(.error("\(field.appName)에서 고칠 위치를 확인하지 못해 쓰지 않았어요"), near: place)
+            hud.show(.error(Self.unwrittenMessage(app: field.appName, ignored: applied.ignored)), near: place)
             return
         }
         // 이 앱에서 고쳐 썼다 → 미리 교정이 쉬고 있었다면 다시 한다
@@ -241,11 +241,18 @@ final class CorrectionController {
         return results
     }
 
+    /// 하나도 못 썼을 때의 알림. 위치를 확인하지 못한 것과 앱이 붙여넣기를 받지 않은 것은 다르다
+    /// (붙여넣기 무시는 다시 누르면 대개 들어간다 — 2026-12-08 브런치).
+    static func unwrittenMessage(app: String, ignored: Bool) -> String {
+        ignored ? "\(app)에서 붙여넣기가 들어가지 않았어요 — 다시 눌러 주세요" : "\(app)에서 고칠 위치를 확인하지 못해 쓰지 않았어요"
+    }
+
     private struct Written {
         var edits: [TextEdit] = []          // 확인된 것만
         var method = AXText.WriteMethod.accessibility
         var mapping = EditorText.Mapping.native
         var mismatch = false                // 예상과 다른 글이 들어갔다
+        var ignored = false                 // 위치는 맞았는데 앱이 붙여넣기를 받지 않았다
     }
 
     /// 뒤에서부터 써서 앞쪽 위치가 밀리지 않게 한다. 매번 지금 글이 예상과 같은지 확인하고, 다르면 멈춘다.
@@ -264,6 +271,9 @@ final class CorrectionController {
                 // 웹 편집기는 붙여 넣은 뒤 한동안 다시 그린다 → 다음 곳을 고르기 전에 가라앉기를 기다린다
                 if method == .paste, result.edits.count < edits.count { await AXText.settle(element) }
             case .untouched:
+                return result
+            case .ignored:
+                result.ignored = true
                 return result
             case .mismatch:
                 result.mismatch = true

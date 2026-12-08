@@ -46,7 +46,7 @@ Mac 앱 (`Fix4me/`):
 | `App/Precomputer.swift` | 미리 교정: 0.3초마다 감시. 끝난 문장으로 끝나면 1.2초, 쓰는 중이면 3초 멈춘 뒤 섹션(이미 고친 문장은 빼고)을 통째로 보냄. 다시 쓰기는 미리 안 함. 분당 30건 상한 |
 | `App/PasteCorrector.swift`, `UI/PasteTextBox.swift` | 설정 창의 붙여넣기 교정: 강도 버튼 셋으로 섹션별로 고쳐 칸에 보이고 클립보드에 복사, 원문으로 되돌리기. 붙여넣기를 구별하려고 NSTextView(`paste` 재정의, ⌘↩, 칸 전용 UndoManager) |
 | `App/DevCommands.swift`, `App/Lab.swift`, `Core/Evaluation.swift` | 개발용 명령줄(`--compare`·`--evaluate`·`--usage` 등), 비용·판단기 실험(`--lab`, 집계만), 채점 기준 |
-| `Core/AXText.swift` | Accessibility 읽기·쓰기·좌표, 붙여넣기 대체 경로. 쓰기 전 선택 확인은 `EditorText` |
+| `Core/AXText.swift` | Accessibility 읽기·쓰기·좌표, 붙여넣기 대체 경로(클립보드는 글이 바뀐 뒤 되돌림). 쓰기 전 선택 확인은 `EditorText`. 결과: 성공·그대로(위치 확인 못함)·무시됨(붙여넣기를 안 받음)·어긋남 |
 | `Core/WriteDiagnosis.swift` | 쓰기가 예상과 다를 때 위치·길이·줄바꿈 수·글자 종류만 `write` 기록에 (글 내용 없음) |
 | `Core/DoubleTap.swift` | ⌥ 두 번 누르기 판정(순수 로직)과 시스템 전체 감시 (키를 가로채지 않음) |
 | `Core/HotKeyCenter.swift` | Carbon `RegisterEventHotKey` 래퍼 |
@@ -121,7 +121,7 @@ Mac:
 
 ```bash
 ./scripts/build.sh        # xcodegen → xcodebuild → Apple Development 인증서 서명 → dist/Fix4me.app
-xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-08 기준 176개)
+xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-08 기준 179개)
 xcodebuild -project Fix4me.xcodeproj -scheme Fix4meiOS -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build   # iPhone 쪽 컴파일만 확인 (서명 없이)
 dist/Fix4me.app/Contents/MacOS/Fix4me --compare "비교할 문장"   # 세 강도 결과 비교 (개발용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --sections 파일               # LLM 없이 섹션 경계만 출력 (개발용)
@@ -131,7 +131,7 @@ dist/Fix4me.app/Contents/MacOS/Fix4me --usage                                 # 
 dist/Fix4me.app/Contents/MacOS/Fix4me --cache-check                           # 강도별 지시문 토큰과 캐시 적중
 dist/Fix4me.app/Contents/MacOS/Fix4me --lab / --compare-sentences --judge     # 비용·판단기·문장별 실험 (기록의 글을 전송, 집계만)
 /usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "usage"'   # 요청별 토큰·캐시 (글 없음)
-/usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "write"'   # 쓰기 어긋남 진단 (mismatch·selection overshoot, 글 없음)
+/usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "write"'   # 쓰기 진단 (mismatch·selection overshoot·joined lines·paste ignored, 글 없음)
 ```
 
 - `Fix4me.xcodeproj` 는 `project.yml` 에서 생성 (커밋 안 함).

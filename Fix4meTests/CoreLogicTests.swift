@@ -868,3 +868,31 @@ final class ConnectionResultTests: XCTestCase {
         XCTAssertNotEqual(ConnectionResult.from(status: 0, message: ""), .ok, "응답이 없으면 연결 안 됨")
     }
 }
+
+/// 붙여넣기 뒤 클립보드는 글이 바뀐 뒤에 되돌린다 (2026-12-08 브런치: 붙여넣기가 가끔 통째로 무시됨)
+@MainActor
+final class PasteWaitTests: XCTestCase {
+    func testWaitsForChangeButNotTooEarly() async {
+        var reads = 0
+        let started = ContinuousClock.now
+        let changed = await AXText.waitUntilChanged(from: "a", every: .milliseconds(20), tries: 30) {
+            reads += 1
+            return "b"   // 처음부터 바뀌어 있어도
+        }
+        XCTAssertTrue(changed)
+        XCTAssertEqual(reads, 1)
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - started, .milliseconds(60), "최소 대기(세 틱) 전에는 되돌리지 않는다")
+    }
+
+    func testGivesUpWhenNothingChanges() async {
+        var reads = 0
+        let changed = await AXText.waitUntilChanged(from: "a", every: .milliseconds(1), tries: 10) { reads += 1; return "a" }
+        XCTAssertFalse(changed)
+        XCTAssertEqual(reads, 8, "끝까지 기다린다")
+    }
+
+    func testIgnoredPasteIsNotReportedAsPositionFailure() {
+        XCTAssertTrue(CorrectionController.unwrittenMessage(app: "Google Chrome", ignored: true).contains("다시 눌러"))
+        XCTAssertTrue(CorrectionController.unwrittenMessage(app: "Google Chrome", ignored: false).contains("위치를 확인하지 못해"))
+    }
+}

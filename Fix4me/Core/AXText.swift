@@ -234,6 +234,7 @@ enum AXText {
         case done(WriteMethod, EditorText.Mapping)
         case untouched   // 위치를 확인하지 못했거나 앱이 받아들이지 않아 글이 그대로다
         case mismatch    // 글이 바뀌었지만 예상과 다르다
+        case ignored     // 위치는 확인했고 붙여넣기도 보냈는데 앱이 받지 않아 글이 그대로다
     }
 
     /// edit 를 적용한다. **실제로 선택된 글이 원문과 같은지 확인한 뒤에만** 쓰고, 쓴 뒤의 글이 예상과 같을 때만 성공이다.
@@ -271,7 +272,7 @@ enum AXText {
         }
         let held = NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).rawValue
         writeLog.notice("paste with held modifiers=\(held)")
-        await paste(edit.text)
+        let pasted = await paste(edit.text, into: element)
         // 편집기가 글을 여러 번에 나눠 고치는 동안의 중간 상태를 결과로 보지 않도록 끝까지 기다린다
         var last = state()
         for _ in 0..<12 {
@@ -280,6 +281,12 @@ enum AXText {
             last = state()
         }
         if case .done = last { return .done(.paste, mapping) }
+        if last == .untouched {
+            // 붙여넣기가 무시됐다 (위치 문제가 아님). 원인을 가르려고 그 순간 상태만 남긴다 — 글 내용 없음
+            let kept = copyString(element, kAXSelectedTextAttribute).map { EditorText.isSelection($0, of: original) }
+            writeLog.notice("paste ignored focused=\(isFocused(element)) selectionKept=\(kept.map(String.init) ?? "unreadable", privacy: .public) changedBeforeRestore=\(pasted.changed) restoredAfter=\(pasted.waitedMs)ms restoredTypes=\(pasted.restoredTypes, privacy: .public)")
+            return .ignored
+        }
         if last == .mismatch, let now = currentValue(element) {
             // 붙여 넣은 자리 바로 뒤 줄바꿈만 사라졌으면(줄이 합쳐짐) 확인을 거쳐 되살린다
             let end = edit.range.location + (edit.text as NSString).length
@@ -303,7 +310,7 @@ enum AXText {
         let char = ns.substring(with: last)
         guard NSMaxRange(last) == end, !char.contains(where: \.isNewline), !char.allSatisfy(\.isWhitespace),
               isFocused(element), await selectVerified(last, original: char, value: now, in: element) != nil else { return false }
-        await paste(char + "\n")
+        _ = await paste(char + "\n", into: element)
         for _ in 0..<12 {
             if let v = currentValue(element), EditorText.same(v, expected) { return true }
             try? await Task.sleep(for: .milliseconds(80))
@@ -394,14 +401,22 @@ enum AXText {
         return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) == .success
     }
 
-    /// 클립보드로 붙여넣고 원래 클립보드를 복구한다.
-    private static func paste(_ text: String) async {
+    struct PasteInfo {
+        var changed: Bool            // 클립보드를 되돌리기 전에 글이 바뀌었나
+        var waitedMs: Int            // ⌘V 부터 되돌리기까지
+        var restoredTypes: String    // 되돌린 클립보드의 종류 이름만 (진단용, 내용 없음)
+    }
+
+    /// 클립보드로 붙여넣고 원래 클립보드를 복구한다. 복구는 **글이 바뀐 뒤**(최대 1.2초) — 예전에는 0.4초 뒤 무조건
+    /// 되돌려서, 페이지가 클립보드를 늦게 읽으면 원래 클립보드(이미지 등)를 받아 아무것도 안 들어갔을 수 있다.
+    private static func paste(_ text: String, into element: AXUIElement) async -> PasteInfo {
         let pb = NSPasteboard.general
         let saved: [[NSPasteboard.PasteboardType: Data]] = (pb.pasteboardItems ?? []).map { item in
             var dict: [NSPasteboard.PasteboardType: Data] = [:]
             for type in item.types { if let d = item.data(forType: type) { dict[type] = d } }
             return dict
         }
+        let before = currentValue(element)
         pb.clearContents()
         pb.setString(text, forType: .string)
 
@@ -410,10 +425,12 @@ enum AXText {
         let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
         down?.flags = .maskCommand   // 눌려 있을 수 있는 ⌃⌥ 를 섞지 않도록 명시
         up?.flags = .maskCommand
+        let started = ContinuousClock.now
         down?.post(tap: .cghidEventTap)
         up?.post(tap: .cghidEventTap)
 
-        try? await Task.sleep(for: .milliseconds(400))
+        let changed = await waitUntilChanged(from: before) { currentValue(element) }
+        let waited = Int((ContinuousClock.now - started).components.attoseconds / 1_000_000_000_000_000)
         pb.clearContents()
         let items = saved.map { dict -> NSPasteboardItem in
             let item = NSPasteboardItem()
@@ -421,6 +438,20 @@ enum AXText {
             return item
         }
         if !items.isEmpty { pb.writeObjects(items) }
+        let types = Set(saved.flatMap(\.keys).map(\.rawValue)).sorted().joined(separator: ",")
+        return PasteInfo(changed: changed, waitedMs: waited, restoredTypes: types.isEmpty ? "none" : types)
+    }
+
+    /// 글이 처음과 달라질 때까지 기다린다 (최소 0.1초 — 바로 되돌리면 페이지가 아직 못 읽었을 수 있다, 최대 약 1.2초).
+    /// 바뀌었으면 true.
+    static func waitUntilChanged(
+        from before: String?, every: Duration = .milliseconds(40), tries: Int = 30, read: () -> String?
+    ) async -> Bool {
+        for n in 0..<tries {
+            try? await Task.sleep(for: every)
+            if n >= 2, read() != before { return true }
+        }
+        return false
     }
 
     // MARK: - 저수준 헬퍼
