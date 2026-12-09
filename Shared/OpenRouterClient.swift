@@ -106,6 +106,40 @@ struct OpenRouterClient: Sendable {
         }
     }
 
+    /// 서버에 닿기 전에 실패한 요청(연결 못 함·주소 못 찾음·오프라인)만 잠깐 뒤 **한 번** 다시 보낸다.
+    /// 요청이 서버에 가지 않았으므로 두 번 과금되지 않는다. 연결이 도중에 끊긴 것(-1005)·시간 초과는 이미 보냈을 수
+    /// 있어 다시 보내지 않는다. iPhone 키보드에서 "서버에 연결할 수 없습니다"(-1004)가 잦았다 (2026-12-09, 원인 미확정).
+    static func retryingUnreached<T>(after delay: Duration = .milliseconds(500), _ operation: () async throws -> T) async throws -> T {
+        do {
+            return try await operation()
+        } catch where neverReachedServer(error) {
+            networkLog.notice("unreached \(networkCode(error), privacy: .public) — retrying once")
+            try await Task.sleep(for: delay)   // 취소됐으면 다시 보내지 않는다
+            do {
+                return try await operation()
+            } catch {
+                networkLog.notice("failed again \(networkCode(error), privacy: .public)")
+                throw error
+            }
+        }
+    }
+
+    static func neverReachedServer(_ error: Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        return [.cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet].contains(code)
+    }
+
+    /// 오류 화면·기록용 짧은 코드: URL 오류 코드 · 하위 스트림 오류(있으면) · 네트워크 제한 사유(있으면). 글·키 없음.
+    static func networkCode(_ error: Error) -> String {
+        let ns = error as NSError
+        var parts = ["\(ns.code)"]
+        if let stream = ns.userInfo["_kCFStreamErrorCodeKey"] as? Int { parts.append("\(stream)") }
+        if let reason = (error as? URLError)?.networkUnavailableReason { parts.append("r\(reason.rawValue)") }
+        return parts.joined(separator: " · ")
+    }
+
+    private static let networkLog = Logger(subsystem: "com.aib.fix4me", category: "network")
+
     private func request(
         _ text: String, level: CorrectionLevel, before: String, after: String, dictionary: [String]
     ) async throws -> String {
@@ -124,9 +158,9 @@ struct OpenRouterClient: Sendable {
         let data: Data, response: URLResponse
         let started = Date()
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await Self.retryingUnreached { try await URLSession.shared.data(for: request) }
         } catch {
-            let failure = CorrectionError.network(error.localizedDescription)
+            let failure = CorrectionError.network("\(error.localizedDescription) (\(Self.networkCode(error)))")
             if !(error is CancellationError), (error as? URLError)?.code != .cancelled {
                 await UsageSink.shared.report(ConnectionResult.failed(failure.localizedDescription))
             }

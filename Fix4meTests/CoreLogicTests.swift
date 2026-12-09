@@ -896,3 +896,41 @@ final class PasteWaitTests: XCTestCase {
         XCTAssertTrue(CorrectionController.unwrittenMessage(app: "Google Chrome", ignored: false).contains("위치를 확인하지 못해"))
     }
 }
+
+/// 서버에 닿기 전 실패만 한 번 다시 보낸다 (2026-12-09 iPhone 키보드의 "서버에 연결할 수 없습니다" -1004)
+final class NetworkRetryTests: XCTestCase {
+    private func attempt(_ errors: [URLError.Code]) async -> (calls: Int, ok: Bool) {
+        var calls = 0
+        do {
+            _ = try await OpenRouterClient.retryingUnreached(after: .zero) { () async throws -> String in
+                calls += 1
+                if calls <= errors.count { throw URLError(errors[calls - 1]) }
+                return "ok"
+            }
+            return (calls, true)
+        } catch {
+            return (calls, false)
+        }
+    }
+
+    func testUnreachedIsRetriedOnce() async {
+        let once = await attempt([.cannotConnectToHost])
+        XCTAssertEqual(once.calls, 2); XCTAssertTrue(once.ok)
+        let twice = await attempt([.cannotConnectToHost, .cannotConnectToHost])
+        XCTAssertEqual(twice.calls, 2, "한 번만 다시"); XCTAssertFalse(twice.ok)
+    }
+
+    func testMaybeSentIsNotRetried() async {
+        for code in [URLError.Code.networkConnectionLost, .timedOut, .badServerResponse] {
+            let r = await attempt([code])
+            XCTAssertEqual(r.calls, 1, "\(code.rawValue) 는 이미 보냈을 수 있다"); XCTAssertFalse(r.ok)
+        }
+        XCTAssertFalse(OpenRouterClient.neverReachedServer(CancellationError()))
+    }
+
+    func testNetworkCodeIsShortAndHasNoText() {
+        let error = URLError(.cannotConnectToHost, userInfo: ["_kCFStreamErrorCodeKey": 61, NSLocalizedDescriptionKey: "서버에 연결할 수 없습니다."])
+        XCTAssertEqual(OpenRouterClient.networkCode(error), "-1004 · 61")
+        XCTAssertEqual(OpenRouterClient.networkCode(URLError(.notConnectedToInternet)), "-1009")
+    }
+}

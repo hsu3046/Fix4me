@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 
 /// 교정 키보드의 상태. 문법 교정은 열면 바로 고치고 쓰던 키보드로 돌아가고, 문장 개선·다시 쓰기는 미리보기를 보여 준다.
 @MainActor
@@ -32,6 +33,7 @@ final class KeyboardModel {
     var tab: LevelTab {
         didSet {
             guard tab != oldValue else { return }
+            if oldValue.level == nil, tab.level != nil { turnedOnAt = .now }   // 끄기 → 강도 (탭이든 켜기 버튼이든)
             environment.saveTab(tab)
             run()
         }
@@ -46,6 +48,10 @@ final class KeyboardModel {
     @ObservationIgnored private var applying = false
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored private var isOpen = false
+    /// 진단용: 언제 열었고 언제 켰는지 (교정 실패 기록에 몇 초 뒤였는지만 남긴다, 글 없음)
+    @ObservationIgnored private var openedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var turnedOnAt: ContinuousClock.Instant?
+    private static let log = Logger(subsystem: "com.aib.fix4me", category: "keyboard")
 
     /// 키보드 밖의 것들 (시험에서는 바꿔 끼운다)
     struct Environment {
@@ -70,6 +76,8 @@ final class KeyboardModel {
     /// 키보드가 열릴 때
     func open() {
         isOpen = true
+        openedAt = .now
+        turnedOnAt = nil
         tab = environment.loadTab()   // 앱에서 바꾼 강도 (바뀌었으면 아래에서 다시 시작한다)
         run(opening: true)
     }
@@ -130,7 +138,9 @@ final class KeyboardModel {
             state = .result(original: target.text, corrected: corrected)
             if opening, level == .proofread, target.text != Self.reverted { apply() }
         } catch {
-            if !Task.isCancelled { state = .error(error.localizedDescription) }
+            guard !Task.isCancelled else { return }
+            Self.log.notice("correct failed level=\(level.rawValue, privacy: .public) opening=\(opening) sinceOpen=\(Self.seconds(since: self.openedAt), privacy: .public) sinceTurnOn=\(Self.seconds(since: self.turnedOnAt), privacy: .public) \(error.localizedDescription, privacy: .public)")
+            state = .error(error.localizedDescription)
         }
     }
 
@@ -179,6 +189,12 @@ final class KeyboardModel {
     }
 
     func turnOn() { tab = .level(environment.lastLevel()) }
+
+    private static func seconds(since start: ContinuousClock.Instant?) -> String {
+        guard let start else { return "-" }
+        let d = ContinuousClock.now - start
+        return String(format: "%.1fs", Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18)
+    }
 
     func finish() { leave() }
 

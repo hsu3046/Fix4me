@@ -64,7 +64,7 @@ Mac·iPhone 공용 (`Shared/`):
 
 | 경로 | 역할 |
 |---|---|
-| `OpenRouterClient.swift` | 교정 요청 1회, 오류 원문(status·metadata.raw) 보존, 응답 상태를 연결 상태로 보고 |
+| `OpenRouterClient.swift` | 교정 요청 1회, 오류 원문(status·metadata.raw) 보존, 응답 상태를 연결 상태로 보고. 서버에 닿기 전 실패(-1004 등)만 한 번 다시, 오류 문구에 짧은 코드 |
 | `CorrectionPipeline.swift` | 강도별 호출 순서. 다시 쓰기는 교정 → 다시 쓰기 (교정 결과는 캐시 공유, 분당 상한에는 2건으로 셈). 단축키·붙여넣기·iPhone 모두 이것을 거친다 |
 | `CorrectionLevel.swift` | 교정 강도(문법 교정·문장 개선·다시 쓰기): 프롬프트 지시·생각 단계 여부·길이 범위·저장 |
 | `CorrectionParser.swift` | JSON 추출 + 길이 비율로 "대답/번역" 응답 차단 |
@@ -99,6 +99,7 @@ Mac·iPhone 공용 (`Shared/`):
 | `Fix4meiOS/Support/` | Info.plist·entitlements (키체인 공유) |
 
 - 키·강도·사전 모두 앱과 키보드가 공유하는 키체인에 둔다(`KeychainSettings`). 네트워크 때문에 **전체 접근 허용**이 필요하다.
+- 기기 기록(Mac 의 Console 앱에서 iPhone 선택, 하위 시스템 `com.aib.fix4me`): `keyboard`(실패가 연 뒤·켠 뒤 몇 초였는지), `network`(다시 보냄). 글 없음.
 - DEBUG 의 "가짜 교정"은 전송 없이 정해 둔 교정을 보여 준다(키 없이 화면 확인용).
 
 iOS 실측(시뮬레이터 27.0):
@@ -121,7 +122,7 @@ Mac:
 
 ```bash
 ./scripts/build.sh        # xcodegen → xcodebuild → Apple Development 인증서 서명 → dist/Fix4me.app
-xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-08 기준 179개)
+xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-09 기준 182개)
 xcodebuild -project Fix4me.xcodeproj -scheme Fix4meiOS -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build   # iPhone 쪽 컴파일만 확인 (서명 없이)
 dist/Fix4me.app/Contents/MacOS/Fix4me --compare "비교할 문장"   # 세 강도 결과 비교 (개발용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --sections 파일               # LLM 없이 섹션 경계만 출력 (개발용)
