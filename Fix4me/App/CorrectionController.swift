@@ -142,6 +142,7 @@ final class CorrectionController {
         }
         // 목록 번호(글에 섞여 읽히는 장식)는 고치지 않는다 → 실제로 쓸 교정문도 그만큼 원문대로 둔다
         var corrected = proposed
+        var droppedForMarkers = 0
         if perTarget.contains(where: { !$0.isEmpty }) {
             let markers = AXText.listMarkers(in: field.element, value: field.value)
             if !markers.isEmpty {
@@ -158,13 +159,15 @@ final class CorrectionController {
                         TextEdit(range: NSRange(location: $0.range.location - targets[i].location, length: $0.range.length), text: $0.text)
                     }, to: originals[i])
                 }
+                droppedForMarkers = before - perTarget.map(\.count).reduce(0, +)
                 log.notice("list markers=\(markers.count) edits \(before)->\(perTarget.map(\.count).reduce(0, +)) targets=\(targets.map { "\($0.location)+\($0.length)" }.joined(separator: ","), privacy: .public)")
             }
         }
         let edits = perTarget.flatMap { $0 }
         guard !edits.isEmpty else {
             precomputer.didWrite(field.value, before: field.value, processed: originals, to: field.element)
-            hud.show(.noChange, near: place)
+            // 고칠 것이 있었지만 모두 목록 번호에 걸쳐 쓰지 않았다 → "고칠 곳 없음"과 나눠 알린다
+            hud.show(droppedForMarkers > 0 ? .error(Self.markerOnlyMessage) : .noChange, near: place)
             return
         }
 
@@ -261,6 +264,9 @@ final class CorrectionController {
         }
         return results
     }
+
+    /// 고칠 곳이 모두 목록 번호에 걸쳐 빠졌을 때의 알림 ("고칠 곳 없음"과 구별, 2026-12-21)
+    static let markerOnlyMessage = "목록 번호에 걸친 교정이라 쓰지 않았어요"
 
     /// 하나도 못 썼을 때의 알림. 위치를 확인하지 못한 것과 앱이 붙여넣기를 받지 않은 것은 다르다
     /// (붙여넣기 무시는 다시 누르면 대개 들어간다 — 2026-12-08 브런치).
