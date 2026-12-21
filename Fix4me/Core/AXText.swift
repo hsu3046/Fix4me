@@ -137,6 +137,54 @@ enum AXText {
         return pieces
     }
 
+    /// 웹 편집기에서 목록 번호·글머리표가 글 속에 있는 자리. 화면의 장식이지만 글(AXValue)에 섞여 읽히고 선택할 수 없다
+    /// (2026-12-21 Slack 실측: 목록 > 항목 > 첫 묶음 "1" "." — 글로는 "1.팀 원…"). 없으면 빈 배열.
+    static func listMarkers(in element: AXUIElement, value: String, limit: Int = 600) -> [NSRange] {
+        guard isWeb(element) else { return [] }
+        var pieces: [(text: String, marker: Bool)] = [], visited = 0, sawMarker = false
+        func children(_ el: AXUIElement) -> [AXUIElement] {
+            var ref: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success else { return [] }
+            return ref as? [AXUIElement] ?? []
+        }
+        /// 묶음 안의 글 (번호 판정용, 얕게)
+        func texts(_ el: AXUIElement, _ depth: Int) -> String {
+            if copyString(el, kAXRoleAttribute) == (kAXStaticTextRole as String) { return copyString(el, kAXValueAttribute) ?? "" }
+            guard depth < 3 else { return "" }
+            return children(el).map { texts($0, depth + 1) }.joined()
+        }
+        /// - Parameter isItem: 목록의 바로 아래 (항목)
+        func walk(_ el: AXUIElement, _ depth: Int, isItem: Bool) {
+            guard visited < limit, depth < 14 else { return }
+            visited += 1
+            let role = copyString(el, kAXRoleAttribute)
+            if role == "AXListMarker" {   // 표준 <ol>·<ul> 의 번호
+                let t = texts(el, 0)
+                pieces.append((t.isEmpty ? copyString(el, kAXValueAttribute) ?? "" : t, true))
+                sawMarker = true
+                return
+            }
+            if role == (kAXStaticTextRole as String) {
+                if let t = copyString(el, kAXValueAttribute) { pieces.append((t, false)) }
+                return
+            }
+            for (n, child) in children(el).enumerated() {
+                // 항목의 첫 묶음이 번호처럼 생겼으면 번호 (Slack 은 번호를 별도 요소로 그린다)
+                if isItem, n == 0, copyString(child, kAXRoleAttribute) == (kAXGroupRole as String) {
+                    let t = texts(child, 0)
+                    if EditorText.isListMarker(t) {
+                        pieces.append((t, true))
+                        sawMarker = true
+                        continue
+                    }
+                }
+                walk(child, depth + 1, isItem: role == (kAXListRole as String))
+            }
+        }
+        walk(element, 0, isItem: false)
+        return sawMarker ? EditorText.markerRanges(pieces, in: value) : []
+    }
+
     private static let chromium: Set<String> = [
         "com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser.Browser",
     ]
@@ -335,12 +383,15 @@ enum AXText {
         _ range: NSRange, original: String, value: String, in element: AXUIElement
     ) async -> EditorText.Mapping? {
         guard range.length > 0 else { return nil }
-        let line = EditorText.lineRange(around: range, in: value)
+        let line = EditorText.alignmentRange(EditorText.lineRange(around: range, in: value), in: value)
         let lineText = (value as NSString).substring(with: line)
         for start in [EditorText.Mapping.native, .noNewlines(extra: 0)] {
             guard let mapping = await align(line, lineText, from: start, value: value, in: element) else { continue }
             let target = mapping.map(range, in: value)
             if select(target, in: element), await selection(in: element, becomes: original) { return mapping }
+            // 진단: 줄은 맞췄는데 고칠 범위가 다르게 읽힌다 — 길이만, 글 내용 없음
+            let got = copyString(element, kAXSelectedTextAttribute)
+            writeLog.notice("target mismatch \(String(describing: mapping), privacy: .public) got=\(got.map { String($0.count) } ?? "unreadable", privacy: .public) want=\(original.count)")
             // 줄바꿈만큼 넘친 선택(웹 입력창): 넘친 만큼 줄여 다시 확인한다. 그래도 다르면 쓰지 않는다
             if let got = copyString(element, kAXSelectedTextAttribute), let over = EditorText.overshoot(got, of: original) {
                 let fixed = NSRange(location: target.location + over.lead, length: target.length - over.lead - over.trail)
@@ -363,9 +414,15 @@ enum AXText {
             guard select(target, in: element) else { return nil }
             let got = await settledSelection(in: element, changedFrom: before, wanted: lineText)
             if EditorText.isLineSelection(got, of: lineText) { return mapping }
-            guard case let .noNewlines(extra) = mapping, let shift = EditorText.shift(from: got, to: lineText) else { return nil }
+            guard case let .noNewlines(extra) = mapping, let shift = EditorText.shift(from: got, to: lineText) else {
+                // 진단: 줄을 맞추지 못한 이유 — 길이·어긋남만, 글 내용 없음. 웹 입력창은 native 가 늘 어긋나 다음 방식으로
+                // 넘어가므로 noNewlines 에서 포기할 때만 남긴다
+                if case .noNewlines = mapping { writeLog.notice("align gave up \(String(describing: mapping), privacy: .public) got=\(got.count) want=\(lineText.count) shift=\(EditorText.shift(from: got, to: lineText).map(String.init) ?? "none", privacy: .public)") }
+                return nil
+            }
             mapping = .noNewlines(extra: extra + shift)
         }
+        writeLog.notice("align gave up after 8 shifts \(String(describing: mapping), privacy: .public) want=\(lineText.count)")
         return nil
     }
 

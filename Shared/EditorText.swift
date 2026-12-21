@@ -54,7 +54,17 @@ enum EditorText {
     /// 끝 줄바꿈까지 고른다)도 시작 위치는 맞으므로 받는다 — 넘침은 실제로 고칠 범위를 고를 때 줄여서 확인한다.
     /// 앞으로 넘친 선택은 시작 위치가 어긋난 것이라 받지 않는다.
     static func isLineSelection(_ selected: String, of line: String) -> Bool {
-        isSelection(selected, of: line) || overshoot(selected, of: line)?.lead == 0
+        isSelection(selected, of: line) || overshoot(selected, of: line)?.lead == 0 || isListLine(selected, of: line)
+    }
+
+    /// 목록 항목 줄을 선택해 읽으면 번호가 빠진다: 글(AXValue)은 "2.둘째 항목", 같은 자리를 고르면 "둘째 항목".
+    /// 위치 수는 번호를 센다(실측 Slack 2026-12-21) → 선택은 맞은 것이다. 예전에는 두 글자 어긋났다고 보고
+    /// 앞으로 옮겨 가다 실패해 목록 안의 고칠 곳을 쓰지 못했다. 빠진 앞부분이 번호 모양일 때만 받는다.
+    static func isListLine(_ selected: String, of line: String) -> Bool {
+        let got = normalize(selected), whole = normalize(line)
+        guard !got.isEmpty, whole.count > got.count, whole.hasSuffix(got) else { return false }
+        let head = String(whole.dropLast(got.count))
+        return isListMarker(head)   // 줄바꿈이 섞이면 번호 모양이 아니다
     }
 
     /// 선택이 앞뒤 줄바꿈만큼 넘쳤으면 넘친 길이(UTF-16). 넘친 줄바꿈을 빼면 원문과 같을 때만, 아니면 nil.
@@ -92,6 +102,16 @@ enum EditorText {
         while start > 0, ns.character(at: start - 1) != 0x0A { start -= 1 }
         while end < ns.length, ns.character(at: end) != 0x0A { end += 1 }
         return NSRange(location: start, length: end - start)
+    }
+
+    /// 줄 위치 맞추기에 고를 범위: 줄의 마지막 글자를 뺀다(두 글자 넘게 남을 때만). Slack 은 선택 끝이 다음 목록
+    /// 항목의 번호 바로 앞에 닿으면 그 항목 글 끝까지 넓혀 읽는다(실측 2026-12-21: "시험 첫 줄입니다"를 고르면
+    /// 다음 항목 글까지 딸려 온다) → 목록 바로 앞 줄은 늘 어긋나 보여 위치를 맞추지 못했다. 줄 경계에 닿지 않게 고른다.
+    static func alignmentRange(_ line: NSRange, in text: String) -> NSRange {
+        guard line.length > 0 else { return line }
+        let last = (text as NSString).rangeOfComposedCharacterSequence(at: NSMaxRange(line) - 1)
+        let trimmed = NSRange(location: line.location, length: last.location - line.location)
+        return trimmed.length >= 2 ? trimmed : line
     }
 
     /// 붙여 넣을 글이 공백으로 시작·끝나거나 비어 있으면 같은 줄의 이웃 글자를 품어 넓힌다.
@@ -153,6 +173,86 @@ enum EditorText {
             if c.location == at { return TextEdit(range: c, text: edit.text + ns.substring(with: c)) }
         }
         return edit
+    }
+
+    // MARK: - 목록 번호 (글처럼 읽히지만 고칠 수 없는 장식)
+
+    /// 목록 번호·글머리표처럼 생긴 글인지: "1." "12." "a)" "iv." "•" 등
+    static func isListMarker(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if ["•", "◦", "▪", "‣", "·", "–", "-", "*"].contains(t) { return true }
+        return t.range(of: #"^([0-9]{1,3}|[a-zA-Z]|[ivxlcIVXLC]{1,6})[.)]$"#, options: .regularExpression) != nil
+    }
+
+    /// 접근성 트리의 글 조각들(앱이 준 순서, 번호인지 표시)을 글에서 차례로 찾아 번호 자리만 돌려준다.
+    /// 번호는 줄 머리(앞에 공백만)에 있을 때만 받는다 — 본문의 "1." 과 헷갈리지 않게.
+    static func markerRanges(_ pieces: [(text: String, marker: Bool)], in text: String) -> [NSRange] {
+        let ns = text.replacingOccurrences(of: "\u{00A0}", with: " ") as NSString
+        var cursor = 0, result: [NSRange] = []
+        for piece in pieces {
+            let wanted = piece.text.replacingOccurrences(of: "\u{00A0}", with: " ").trimmingCharacters(in: .newlines)
+            guard !wanted.isEmpty, cursor < ns.length else { continue }
+            let found = ns.range(of: wanted, options: .literal, range: NSRange(location: cursor, length: ns.length - cursor))
+            guard found.location != NSNotFound else { continue }
+            if piece.marker {
+                let lineStart = ns.lineRange(for: NSRange(location: found.location, length: 0)).location
+                let lead = ns.substring(with: NSRange(location: lineStart, length: found.location - lineStart))
+                let gap = ns.substring(with: NSRange(location: cursor, length: found.location - cursor))
+                guard lead.allSatisfy(\.isWhitespace), gap.allSatisfy(\.isWhitespace) else { continue }
+                result.append(found)
+            }
+            cursor = NSMaxRange(found)
+        }
+        return result
+    }
+
+    /// 번호 자리를 건드리지 않게 고친 편집. 번호를 그대로 옮겨 적은 부분은 떼어 내고, 번호 바로 뒤에 넣는 공백은
+    /// 버린다(화면에는 이미 띄어져 보인다). 번호 자체를 바꾸거나 걸쳐서 떼어 낼 수 없으면 nil (쓰지 않는다).
+    /// 2026-12-21 Slack: 글로는 "1.팀 원" 으로 읽혀 교정이 "1. 팀원" 으로 고치면 번호를 선택할 수 없어 쓰기가 멈췄다.
+    /// why: 쓰지 않기로 한 이유를 받는다(진단 기록용 — 위치·길이만, 글 내용 없음).
+    static func avoiding(_ markers: [NSRange], _ edit: TextEdit, in text: String, why: ((String) -> Void)? = nil) -> TextEdit? {
+        let ns = text as NSString
+        var range = edit.range, new = edit.text
+        for m in markers {
+            let end = NSMaxRange(m)
+            if range.location < m.location, NSMaxRange(range) > end { why?("contains marker \(m.location)+\(m.length)"); return nil }   // 번호를 품은 편집
+            if range.location >= m.location, range.location < end {                         // 번호 안에서 시작
+                let kept = ns.substring(with: NSRange(location: range.location, length: min(end, NSMaxRange(range)) - range.location))
+                guard new.hasPrefix(kept) else { why?("changes marker start \(m.location)+\(m.length)"); return nil }
+                new = String(new.dropFirst(kept.count))
+                range = NSRange(location: min(end, NSMaxRange(range)), length: max(0, NSMaxRange(range) - end))
+            } else if NSMaxRange(range) > m.location, NSMaxRange(range) <= end, range.length > 0 {   // 번호 안에서 끝남
+                let kept = ns.substring(with: NSRange(location: m.location, length: NSMaxRange(range) - m.location))
+                guard new.hasSuffix(kept) else { why?("changes marker end \(m.location)+\(m.length)"); return nil }
+                new = String(new.dropLast(kept.count))
+                range = NSRange(location: range.location, length: m.location - range.location)
+            }
+            if range.location == end {
+                new = String(new.drop { $0 == " " || $0 == "\t" })
+                if range.length == 0 {
+                    // 번호 바로 뒤에 넣기: 왼쪽(번호)이 아니라 오른쪽 글자에 붙여야 위치를 확인할 수 있다
+                    guard !new.isEmpty, end < ns.length, ns.character(at: end) != 0x0A else { why?("only space after marker \(m.location)+\(m.length)"); return nil }
+                    let c = ns.rangeOfComposedCharacterSequence(at: end)
+                    range = c
+                    new += ns.substring(with: c)
+                }
+            }
+            // 번호 바로 앞이나 번호 안에 넣기 (예: "1." → "10.") — 둘 다 번호를 바꾸거나 고를 수 없는 자리에 붙는다
+            if range.length == 0, range.location >= m.location, range.location < end { why?("insert at or inside marker \(m.location)+\(m.length)"); return nil }
+        }
+        guard range.length > 0 || !new.isEmpty, ns.substring(with: range) != new else { why?("nothing left after trimming"); return nil }
+        return TextEdit(range: range, text: new)
+    }
+
+    /// 편집 목록(앞에서부터)에 적용. 번호를 피하느라 넓어진 편집이 앞 편집과 겹치면 뒤의 것을 뺀다.
+    static func avoiding(_ markers: [NSRange], _ edits: [TextEdit], in text: String, why: ((TextEdit, String) -> Void)? = nil) -> [TextEdit] {
+        var result: [TextEdit] = []
+        for edit in edits {
+            guard let e = avoiding(markers, edit, in: text, why: { why?(edit, $0) }) else { continue }
+            if let last = result.last, e.range.location < NSMaxRange(last.range) { why?(edit, "overlaps previous edit"); continue }
+            result.append(e)
+        }
+        return result
     }
 
     /// 글 조각들(앱이 준 순서)에서 범위에 걸치는 것들의 위치를 합친다. 걸치는 조각이 없으면 nil.
