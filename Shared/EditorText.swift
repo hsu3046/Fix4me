@@ -237,7 +237,8 @@ enum EditorText {
                     new += ns.substring(with: c)
                 }
             }
-            if range.length == 0, range.location == m.location { why?("insert before marker \(m.location)+\(m.length)"); return nil }   // 번호 바로 앞에 넣기
+            // 번호 바로 앞이나 번호 안에 넣기 (예: "1." → "10.") — 둘 다 번호를 바꾸거나 고를 수 없는 자리에 붙는다
+            if range.length == 0, range.location >= m.location, range.location < end { why?("insert at or inside marker \(m.location)+\(m.length)"); return nil }
         }
         guard range.length > 0 || !new.isEmpty, ns.substring(with: range) != new else { why?("nothing left after trimming"); return nil }
         return TextEdit(range: range, text: new)

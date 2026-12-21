@@ -999,6 +999,8 @@ final class ListMarkerTests: XCTestCase {
         XCTAssertNil(EditorText.avoiding([m], TextEdit(range: m, text: "1)"), in: value))
         XCTAssertNil(EditorText.avoiding([m], TextEdit(range: NSRange(location: m.location - 2, length: 5), text: "x"), in: value))
         XCTAssertNil(EditorText.avoiding([m], TextEdit(range: NSRange(location: m.location, length: 0), text: "가"), in: value))
+        // 번호 안에 넣기 ("1." → "10.") 도 번호를 바꾼다 (Codex 리뷰 PR #2)
+        XCTAssertNil(EditorText.avoiding([m], TextEdit(range: NSRange(location: m.location + 1, length: 0), text: "0"), in: value))
     }
 
     func testInsertAfterMarkerIsAnchoredToTheRight() {
