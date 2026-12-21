@@ -934,3 +934,84 @@ final class NetworkRetryTests: XCTestCase {
         XCTAssertEqual(OpenRouterClient.networkCode(URLError(.notConnectedToInternet)), "-1009")
     }
 }
+
+/// 목록 번호는 글처럼 읽히지만 고칠 수 없다 (2026-12-21 Slack: "1.팀 원…" → 교정 "1. 팀원…" 이 번호에 걸려 쓰기가 멈춤)
+final class ListMarkerTests: XCTestCase {
+    // Slack 입력창을 접근성으로 읽은 모양 그대로
+    let value = "번거로우시겠지만, \n1.팀 원 혹은 관계자 중에\n2.슬랙에 가입한 팀원\n이미 1과 2 모두 완료.\n3. 직접 쓴 번호"
+    let pieces: [(text: String, marker: Bool)] = [
+        ("번거로우시겠지만, ", false), ("1.", true), ("팀 원 혹은 관계자 중에", false),
+        ("2.", true), ("슬랙에 가입한 팀원", false), ("이미 1과 2 모두 완료.", false), ("3. 직접 쓴 번호", false),
+    ]
+    var markers: [NSRange] { EditorText.markerRanges(pieces, in: value) }
+    func at(_ s: String) -> NSRange { (value as NSString).range(of: s) }
+    func applied(_ corrected: String) -> String {
+        TextDiff.apply(EditorText.avoiding(markers, TextDiff.edits(old: value, new: corrected), in: value), to: value)
+    }
+
+    /// Slack: 목록 줄을 선택해 읽으면 번호가 빠진다 (실측 2026-12-21: 글 "2.둘째 항목 입니다" → 선택 "둘째 항목 입니다").
+    /// 예전에는 두 글자 어긋났다고 보고 앞으로 옮겨 가다 실패해 목록 안을 쓰지 못했다.
+    func testListLineReadWithoutItsNumberIsTheSameLine() {
+        XCTAssertTrue(EditorText.isLineSelection("둘째 항목 입니다", of: "2.둘째 항목 입니다"))
+        XCTAssertTrue(EditorText.isLineSelection("항목", of: "  • 항목"))
+        // 빠진 앞부분이 번호 모양이 아니면 어긋난 선택이다
+        XCTAssertFalse(EditorText.isLineSelection("항목 입니다", of: "2.둘째 항목 입니다"))
+        XCTAssertFalse(EditorText.isLineSelection("입니다", of: "가 입니다"))
+        XCTAssertFalse(EditorText.isLineSelection("둘째", of: "1.\n둘째"))
+        XCTAssertFalse(EditorText.isLineSelection("", of: "1."))
+    }
+
+    /// Slack: 선택 끝이 다음 목록 번호 바로 앞이면 다음 항목 글까지 읽힌다 → 줄 맞추기는 줄 끝 글자를 빼고 고른다
+    func testAlignmentStopsShortOfTheLineEnd() {
+        let text = "시험 첫 줄입니다\n1.첫째 항목\n가나\n이모지👍"
+        let ns = text as NSString
+        func line(_ s: String) -> NSRange { EditorText.lineRange(around: ns.range(of: s), in: text) }
+        XCTAssertEqual(ns.substring(with: EditorText.alignmentRange(line("시험"), in: text)), "시험 첫 줄입니")
+        XCTAssertEqual(ns.substring(with: EditorText.alignmentRange(line("첫째"), in: text)), "1.첫째 항")
+        XCTAssertEqual(ns.substring(with: EditorText.alignmentRange(line("이모지"), in: text)), "이모지")   // 두 칸짜리 글자를 쪼개지 않는다
+        XCTAssertEqual(ns.substring(with: EditorText.alignmentRange(line("가나"), in: text)), "가나")       // 너무 짧으면 줄 전체
+    }
+
+    func testMarkerShapes() {
+        for s in ["1.", "12.", "a)", "iv.", "•", " 3. "] { XCTAssertTrue(EditorText.isListMarker(s), s) }
+        for s in ["", "1.팀", "1234.", "AB.", "이.", "1"] { XCTAssertFalse(EditorText.isListMarker(s), s) }
+    }
+
+    func testFindsOnlyMarkersAtLineStart() {
+        XCTAssertEqual(markers, [NSRange(location: at("1.팀").location, length: 2), NSRange(location: at("2.슬랙").location, length: 2)])
+        // 줄 중간의 같은 글은 번호가 아니다
+        XCTAssertEqual(EditorText.markerRanges([("가 ", false), ("1.", true), (" 나", false)], in: "가 1. 나"), [])
+        XCTAssertEqual(EditorText.markerRanges([("  ", false), ("1.", true), ("나", false)], in: "가\n  1.나"), [NSRange(location: 4, length: 2)])
+    }
+
+    func testSpaceAfterMarkerIsDroppedButTheRestIsKept() {
+        XCTAssertEqual(applied(value.replacingOccurrences(of: "1.팀 원", with: "1. 팀원")),
+                       value.replacingOccurrences(of: "1.팀 원", with: "1.팀원"))
+        // 띄어쓰기만 바꾸려던 줄은 고칠 것이 없다
+        XCTAssertEqual(applied(value.replacingOccurrences(of: "2.슬랙", with: "2. 슬랙")), value)
+        // 직접 쓴 번호(번호 요소가 아님)는 평소대로 고친다
+        XCTAssertEqual(applied(value.replacingOccurrences(of: "3. 직접", with: "3) 직접")),
+                       value.replacingOccurrences(of: "3. 직접", with: "3) 직접"))
+    }
+
+    func testEditsThatChangeTheMarkerAreNotWritten() {
+        let m = markers[0]
+        XCTAssertNil(EditorText.avoiding([m], TextEdit(range: m, text: "1)"), in: value))
+        XCTAssertNil(EditorText.avoiding([m], TextEdit(range: NSRange(location: m.location - 2, length: 5), text: "x"), in: value))
+        XCTAssertNil(EditorText.avoiding([m], TextEdit(range: NSRange(location: m.location, length: 0), text: "가"), in: value))
+    }
+
+    func testInsertAfterMarkerIsAnchoredToTheRight() {
+        let m = markers[0]
+        let e = EditorText.avoiding([m], TextEdit(range: NSRange(location: NSMaxRange(m), length: 0), text: " 우리 "), in: value)
+        XCTAssertEqual(e, TextEdit(range: NSRange(location: NSMaxRange(m), length: 1), text: "우리 팀"))
+        // 번호를 그대로 옮겨 적은 앞부분은 떼어 낸다
+        let copied = EditorText.avoiding([m], TextEdit(range: NSRange(location: m.location, length: 3), text: "1.우리팀"), in: value)
+        XCTAssertEqual(copied, TextEdit(range: NSRange(location: NSMaxRange(m), length: 1), text: "우리팀"))
+    }
+
+    func testFarEditsAreUntouched() {
+        let e = TextEdit(range: at("완료"), text: "끝")
+        XCTAssertEqual(EditorText.avoiding(markers, e, in: value), e)
+    }
+}
