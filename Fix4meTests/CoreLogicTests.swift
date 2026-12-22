@@ -519,6 +519,16 @@ final class EditorTextTests: XCTestCase {
         XCTAssertFalse(EditorText.lostBreak(expected: "passive.\n3.", now: "passive\n3.", at: 7), "빠진 것이 줄바꿈이 아니면 아니다")
     }
 
+    /// 줄바꿈은 붙여 넣는 글 중간에 있어야 Slack 이 받는다 (실측 2026-12-22)
+    func testBreakRepairPutsTheNewlineBetweenLetters() {
+        let e = EditorText.breakRepair(in: "하나입니다.둘째", at: 6)
+        XCTAssertEqual(e, TextEdit(range: NSRange(location: 5, length: 2), text: ".\n둘"))
+        XCTAssertEqual(TextDiff.apply([e!], to: "하나입니다.둘째"), "하나입니다.\n둘째")
+        XCTAssertEqual(EditorText.breakRepair(in: "a😀👍b", at: 3)?.text, "😀\n👍", "이모지도 통째로")
+        XCTAssertNil(EditorText.breakRepair(in: "a😀b", at: 2), "글자 한가운데")
+        for (t, at) in [("가 나", 1), ("가 나", 2), ("가\n나", 1), ("가나", 0), ("가나", 2)] { XCTAssertNil(EditorText.breakRepair(in: t, at: at)) }
+    }
+
     func testDiagnosisDescribesWithoutText() {
         let value = "느꼈다.2026년", edit = TextEdit(range: NSRange(location: 3, length: 1), text: ". ")
         let expected = "느꼈다. 2026년", now = "느꼈다.2026년"

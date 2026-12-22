@@ -177,6 +177,19 @@ enum EditorText {
         return same(ns.replacingCharacters(in: NSRange(location: end, length: 1), with: ""), now)
     }
 
+    /// 합쳐진 자리(at)에 줄바꿈을 되살리는 편집: 양옆 글자를 품어 줄바꿈이 붙여 넣는 글 **중간**에 오게 한다.
+    /// Slack 은 붙여 넣는 글 끝의 줄바꿈을 버린다 (실측 2026-12-22: ".⏎" 0/2, ".⏎둘" 2/2).
+    /// 옆이 공백·줄바꿈이거나 글의 처음·끝이면 위치가 모호하므로 nil.
+    static func breakRepair(in now: String, at: Int) -> TextEdit? {
+        let ns = now as NSString
+        guard at > 0, at < ns.length else { return nil }
+        let left = ns.rangeOfComposedCharacterSequence(at: at - 1), right = ns.rangeOfComposedCharacterSequence(at: at)
+        let a = ns.substring(with: left), b = ns.substring(with: right)
+        guard NSMaxRange(left) == at, right.location == at,
+              !a.contains(where: \.isWhitespace), !b.contains(where: \.isWhitespace) else { return nil }
+        return TextEdit(range: NSRange(location: left.location, length: left.length + right.length), text: a + "\n" + b)
+    }
+
     /// 넣기만 하는 편집(길이 0)은 선택으로 위치를 확인할 수 없다 → 같은 줄의 옆 글자를 품어 바꾸기로 만든다.
     static func anchored(_ edit: TextEdit, in text: String) -> TextEdit {
         guard edit.range.length == 0 else { return edit }

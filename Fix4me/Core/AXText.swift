@@ -349,16 +349,14 @@ enum AXText {
         return last ?? .mismatch
     }
 
-    /// 합쳐진 줄을 되돌린다: 붙여 넣은 글의 마지막 글자를 선택해(줄 끝이 아니라 위치가 분명하다) 확인한 뒤
-    /// 그 글자 + 줄바꿈을 붙여 넣는다. 글 전체가 예상과 같아질 때만 성공. 아니면 손대지 않은 채(또는 ⌘Z 안내로) 끝난다.
+    /// 합쳐진 줄을 되돌린다: 합쳐진 자리 양옆 글자를 선택해 확인한 뒤 그 사이에 줄바꿈을 넣어 붙여 넣는다.
+    /// 글 전체가 예상과 같아질 때만 성공. 아니면 손대지 않은 채(또는 ⌘Z 안내로) 끝난다.
     private static func restoreBreak(in element: AXUIElement, now: String, at end: Int, expected: String) async -> Bool {
-        let ns = now as NSString
-        guard end > 0, end < ns.length, ns.character(at: end) != 0x0A else { return false }   // 뒤가 또 줄 끝이면 위치가 모호하다
-        let last = ns.rangeOfComposedCharacterSequence(at: end - 1)
-        let char = ns.substring(with: last)
-        guard NSMaxRange(last) == end, !char.contains(where: \.isNewline), !char.allSatisfy(\.isWhitespace),
-              isFocused(element), await selectVerified(last, original: char, value: now, in: element) != nil else { return false }
-        _ = await paste(char + "\n", into: element)
+        guard let repair = EditorText.breakRepair(in: now, at: end) else { return false }
+        let pair = (now as NSString).substring(with: repair.range)
+        guard isFocused(element), await selectVerified(repair.range, original: pair, value: now, in: element) != nil,
+              isFocused(element) else { return false }
+        _ = await paste(repair.text, into: element)
         for _ in 0..<12 {
             if let v = currentValue(element), EditorText.same(v, expected) { return true }
             try? await Task.sleep(for: .milliseconds(80))
