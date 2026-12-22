@@ -151,6 +151,24 @@ enum EditorText {
         return TextEdit(range: NSRange(location: edit.range.location, length: last.location - edit.range.location), text: new)
     }
 
+    /// 줄 끝 공백은 원문대로 둔다. 눈에 안 보이는데 지우려면 줄 끝까지 바꿔야 해서, 웹 입력창에서는 뒤 줄바꿈까지
+    /// 지워져 줄이 합쳐진다 (2026-12-22 Slack 기록 3건: "감사했습니다. ⏎" 의 공백을 지우다 합쳐짐).
+    /// 줄 수가 달라졌으면 짝을 알 수 없으므로 마지막 줄만 맞춘다.
+    static func keepingLineEndSpaces(of original: String, in corrected: String) -> String {
+        let old = original.components(separatedBy: "\n")
+        var new = corrected.components(separatedBy: "\n")
+        func split(_ s: String) -> (body: String, tail: String) {
+            let tail = String(s.reversed().prefix { $0.isWhitespace }.reversed())
+            return (String(s.dropLast(tail.count)), tail)
+        }
+        if old.count == new.count {
+            for i in new.indices { new[i] = split(new[i]).body + split(old[i]).tail }
+        } else if let a = old.last, let b = new.last {
+            new[new.count - 1] = split(b).body + split(a).tail
+        }
+        return new.joined(separator: "\n")
+    }
+
     /// 붙여 넣은 뒤의 글이 "예상한 글에서 붙여 넣은 자리 바로 뒤 줄바꿈 하나만 빠진" 것인지 (줄이 합쳐짐).
     /// end = 예상한 글에서 붙여 넣은 글이 끝나는 위치 (UTF-16).
     static func lostBreak(expected: String, now: String, at end: Int) -> Bool {
