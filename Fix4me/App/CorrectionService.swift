@@ -37,7 +37,7 @@ final class CorrectionService {
         guard isOn() else { throw CorrectionError.off }
         let key = key(text, level)
         if let hit = cache.value(for: key) { return hit }
-        if let running = inFlight[key] { return try await running.value }
+        if let running = inFlight[key] { return EditorText.keepingLineEndSpaces(of: text, in: try await running.value) }
 
         let dictionary = key.dictionary
         let task = Task {
@@ -50,7 +50,7 @@ final class CorrectionService {
         }
         inFlight[key] = task
         defer { inFlight[key] = nil }
-        let result = try await task.value
+        let result = EditorText.keepingLineEndSpaces(of: text, in: try await task.value)
         cache.insert(result, for: key)
         return result
     }

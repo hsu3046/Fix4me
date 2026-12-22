@@ -493,6 +493,22 @@ final class EditorTextTests: XCTestCase {
         XCTAssertEqual(EditorText.offLineEnd(emoji, in: "a😀\nc"), TextEdit(range: NSRange(location: 0, length: 1), text: "b"))
     }
 
+    /// Slack 에서 줄 끝 공백을 지우는 교정이 뒤 줄바꿈까지 지웠다 (2026-12-22 write 기록 3건)
+    func testLineEndSpacesStayAsWritten() {
+        func keep(_ a: String, _ b: String) -> String { EditorText.keepingLineEndSpaces(of: a, in: b) }
+        let old = "감사했습니다. \n공유 드립니다."
+        XCTAssertEqual(keep(old, "감사했습니다.\n공유드립니다."), "감사했습니다. \n공유드립니다.")
+        XCTAssertEqual(keep("가나 \n다", "가나.\n다"), "가나. \n다", "내용은 고치고 공백만 둔다")
+        XCTAssertEqual(keep("가\n나", "가 \n나 "), "가\n나", "없던 공백을 더하지도 않는다")
+        XCTAssertEqual(keep("가  \n \n나 ", "가\n\n나"), "가  \n \n나 ")
+        XCTAssertEqual(keep("가 \n나 ", "가나"), "가나 ", "줄 수가 다르면 마지막 줄만")
+        // 고치는 자리가 줄 끝에 닿지 않는다
+        for e in TextDiff.edits(old: "가나 \n다", new: keep("가나 \n다", "가나.\n다")) {
+            let s = EditorText.solidEdges(EditorText.anchored(e, in: "가나 \n다"), in: "가나 \n다")
+            XCTAssertLessThan(NSMaxRange(s.range), 3)
+        }
+    }
+
     func testLostBreakIsOnlyTheNewlineRightAfterThePaste() {
         let expected = "slow and passive.\n3. Dumb."
         let end = (expected as NSString).range(of: "\n").location
@@ -501,6 +517,16 @@ final class EditorTextTests: XCTestCase {
         XCTAssertFalse(EditorText.lostBreak(expected: expected, now: "slow and passive.3. Dumb.", at: end - 1), "그 자리가 아니면 아니다")
         XCTAssertFalse(EditorText.lostBreak(expected: expected, now: expected, at: end))
         XCTAssertFalse(EditorText.lostBreak(expected: "passive.\n3.", now: "passive\n3.", at: 7), "빠진 것이 줄바꿈이 아니면 아니다")
+    }
+
+    /// 줄바꿈은 붙여 넣는 글 중간에 있어야 Slack 이 받는다 (실측 2026-12-22)
+    func testBreakRepairPutsTheNewlineBetweenLetters() {
+        let e = EditorText.breakRepair(in: "하나입니다.둘째", at: 6)
+        XCTAssertEqual(e, TextEdit(range: NSRange(location: 5, length: 2), text: ".\n둘"))
+        XCTAssertEqual(TextDiff.apply([e!], to: "하나입니다.둘째"), "하나입니다.\n둘째")
+        XCTAssertEqual(EditorText.breakRepair(in: "a😀👍b", at: 3)?.text, "😀\n👍", "이모지도 통째로")
+        XCTAssertNil(EditorText.breakRepair(in: "a😀b", at: 2), "글자 한가운데")
+        for (t, at) in [("가 나", 1), ("가 나", 2), ("가\n나", 1), ("가나", 0), ("가나", 2)] { XCTAssertNil(EditorText.breakRepair(in: t, at: at)) }
     }
 
     func testDiagnosisDescribesWithoutText() {

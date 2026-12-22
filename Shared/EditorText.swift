@@ -151,12 +151,43 @@ enum EditorText {
         return TextEdit(range: NSRange(location: edit.range.location, length: last.location - edit.range.location), text: new)
     }
 
+    /// 줄 끝 공백은 원문대로 둔다. 눈에 안 보이는데 지우려면 줄 끝까지 바꿔야 해서, 웹 입력창에서는 뒤 줄바꿈까지
+    /// 지워져 줄이 합쳐진다 (2026-12-22 Slack 기록 3건: "감사했습니다. ⏎" 의 공백을 지우다 합쳐짐).
+    /// 줄 수가 달라졌으면 짝을 알 수 없으므로 마지막 줄만 맞춘다.
+    static func keepingLineEndSpaces(of original: String, in corrected: String) -> String {
+        let old = original.components(separatedBy: "\n")
+        var new = corrected.components(separatedBy: "\n")
+        func split(_ s: String) -> (body: String, tail: String) {
+            let tail = String(s.reversed().prefix { $0.isWhitespace }.reversed())
+            return (String(s.dropLast(tail.count)), tail)
+        }
+        if old.count == new.count {
+            for i in new.indices { new[i] = split(new[i]).body + split(old[i]).tail }
+        } else if let a = old.last, let b = new.last {
+            new[new.count - 1] = split(b).body + split(a).tail
+        }
+        return new.joined(separator: "\n")
+    }
+
     /// 붙여 넣은 뒤의 글이 "예상한 글에서 붙여 넣은 자리 바로 뒤 줄바꿈 하나만 빠진" 것인지 (줄이 합쳐짐).
     /// end = 예상한 글에서 붙여 넣은 글이 끝나는 위치 (UTF-16).
     static func lostBreak(expected: String, now: String, at end: Int) -> Bool {
         let ns = expected as NSString
         guard end > 0, end < ns.length, ns.character(at: end) == 0x0A else { return false }
         return same(ns.replacingCharacters(in: NSRange(location: end, length: 1), with: ""), now)
+    }
+
+    /// 합쳐진 자리(at)에 줄바꿈을 되살리는 편집: 양옆 글자를 품어 줄바꿈이 붙여 넣는 글 **중간**에 오게 한다.
+    /// Slack 은 붙여 넣는 글 끝의 줄바꿈을 버린다 (실측 2026-12-22: ".⏎" 0/2, ".⏎둘" 2/2).
+    /// 옆이 공백·줄바꿈이거나 글의 처음·끝이면 위치가 모호하므로 nil.
+    static func breakRepair(in now: String, at: Int) -> TextEdit? {
+        let ns = now as NSString
+        guard at > 0, at < ns.length else { return nil }
+        let left = ns.rangeOfComposedCharacterSequence(at: at - 1), right = ns.rangeOfComposedCharacterSequence(at: at)
+        let a = ns.substring(with: left), b = ns.substring(with: right)
+        guard NSMaxRange(left) == at, right.location == at,
+              !a.contains(where: \.isWhitespace), !b.contains(where: \.isWhitespace) else { return nil }
+        return TextEdit(range: NSRange(location: left.location, length: left.length + right.length), text: a + "\n" + b)
     }
 
     /// 넣기만 하는 편집(길이 0)은 선택으로 위치를 확인할 수 없다 → 같은 줄의 옆 글자를 품어 바꾸기로 만든다.

@@ -84,6 +84,14 @@ final class SentenceServiceTests: XCTestCase {
         XCTAssertEqual(calls.count, 1, "같은 글은 기억에서")
     }
 
+    func testModelCannotRemoveLineEndSpaces() async throws {
+        let s = CorrectionService(call: { _, _, _, _ in "이건 안 돼요.\n다음에 봐요." }, dictionary: { [] }, isOn: { true })
+        let old = "이건 않 돼요. \n다음에 봐요."
+        let out = try await s.correct(old, level: .polish, before: "")
+        XCTAssertEqual(out, "이건 안 돼요. \n다음에 봐요.")
+        XCTAssertEqual(s.cached(old, level: .polish), out, "미리보기도 같은 결과를 쓴다")
+    }
+
     func testUnitsSkipLockedSentences() {
         let section = "고친 문장입니다. 새 문장 않 써요. 또 하나. 고친 둘째. 끝 조각"
         let locked: (String) -> Bool = { ["고친 문장입니다.", "고친 둘째."].contains($0) }
