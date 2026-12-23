@@ -24,7 +24,7 @@
   → 모든 덩어리가 준비되면 왼쪽 막대 · 고친 적 없는 앱은 요청 30번 뒤 쉼 · 제외 앱·꺼짐이면 아무것도 안 보냄
 
 붙여넣기 교정 (설정 창, 교정 강도·끄기와 무관)
-  → 붙여 넣기만 받음 (쓰는 중이면 그 자리에, 결과가 보이는 중이면 칸을 비우고 새로 · 이전 원문은 잊음)
+  → 붙여 넣으면 칸을 비우고 새로 받아 마지막 강도로 바로 고침 (이전 원문은 잊음) · 칸에서 쓰는 중이면 그 자리에 넣기만
   → [문법 교정] [문장 개선] [다시 쓰기] 또는 ⌘↩(마지막 버튼)
        손대지 않은 결과가 보이는 중이면 원문에서 다시, 손으로 고쳤으면 그 글 그대로
   → 8,000자 초과·키처럼 보이는 글은 보내지 않음
@@ -44,7 +44,7 @@ Mac 앱 (`Fix4me/`):
 | `App/CorrectionController.swift` | 교정·되돌리기 전체 흐름 (MainActor, 동시 실행 1개) |
 | `App/CorrectionService.swift` | 결과 캐시와 진행 중 요청 공유, 잠근 문장을 뺀 덩어리 단위(단축키는 전부 잠긴 섹션도 새로 보냄 `readySection`). '끄기'면 여기서 모든 요청을 막는다 |
 | `App/Precomputer.swift` | 미리 교정: 0.3초마다 감시. 끝난 문장으로 끝나면 1.2초, 쓰는 중이면 3초 멈춘 뒤 섹션(이미 고친 문장은 빼고)을 통째로 보냄. 다시 쓰기는 미리 안 함. 분당 30건 상한 |
-| `App/PasteCorrector.swift`, `UI/PasteTextBox.swift` | 설정 창의 붙여넣기 교정: 강도 버튼 셋으로 섹션별로 고쳐 칸에 보이고 클립보드에 복사, 원문으로 되돌리기. 붙여넣기를 구별하려고 NSTextView(`paste` 재정의, ⌘↩, 칸 전용 UndoManager) |
+| `App/PasteCorrector.swift`, `UI/PasteTextBox.swift` | 설정 창의 붙여넣기 교정: 붙여 넣으면 마지막 강도로 바로, 또는 강도 버튼 셋으로 섹션별로 고쳐 칸에 보이고 클립보드에 복사, 원문으로 되돌리기. 붙여넣기를 구별하려고 NSTextView(`paste` 재정의, ⌘↩, 칸 전용 UndoManager) |
 | `App/DevCommands.swift`, `App/Lab.swift`, `Core/Evaluation.swift` | 개발용 명령줄(`--compare`·`--evaluate`·`--usage` 등), 비용·판단기 실험(`--lab`, 집계만), 채점 기준 |
 | `Core/AXText.swift` | Accessibility 읽기·쓰기·좌표, 붙여넣기 대체 경로(클립보드는 글이 바뀐 뒤 되돌림), 웹 목록 번호 자리 찾기(`listMarkers`). 쓰기 전 선택 확인은 `EditorText`. 결과: 성공·그대로(위치 확인 못함)·무시됨(붙여넣기를 안 받음)·어긋남 |
 | `Core/WriteDiagnosis.swift` | 쓰기가 예상과 다를 때 위치·길이·줄바꿈 수·글자 종류만 `write` 기록에 (글 내용 없음) |
@@ -122,7 +122,7 @@ Mac:
 
 ```bash
 ./scripts/build.sh        # xcodegen → xcodebuild → Apple Development 인증서 서명 → dist/Fix4me.app
-xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-22 기준 193개)
+xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-23 기준 196개)
 xcodebuild -project Fix4me.xcodeproj -scheme Fix4meiOS -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build   # iPhone 쪽 컴파일만 확인 (서명 없이)
 dist/Fix4me.app/Contents/MacOS/Fix4me --compare "비교할 문장"   # 세 강도 결과 비교 (개발용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --sections 파일               # LLM 없이 섹션 경계만 출력 (개발용)

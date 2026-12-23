@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// 설정 창의 붙여넣기 교정: 붙여 넣고 강도 버튼(문법 교정·문장 개선·다시 쓰기)을 누르면 고쳐서
+/// 설정 창의 붙여넣기 교정: 붙여 넣으면 마지막으로 누른 강도로 바로, 버튼(문법 교정·문장 개선·다시 쓰기)을 누르면 그 강도로 고쳐서
 /// 고친 글을 클립보드에 넣는다(곧바로 ⌘V). 위의 교정 강도·끄기와 관계없다. 미리 교정은 하지 않는다.
 @MainActor
 @Observable
@@ -32,7 +32,7 @@ final class PasteCorrector {
     private(set) var status = Status.idle
     /// 칸의 결과를 만든 강도 (손대지 않은 결과가 보일 때만). 다른 버튼을 누르면 원문에서 다시 고친다.
     private(set) var resultLevel: CorrectionLevel?
-    /// 마지막으로 누른 강도 (⌘↩ 가 쓴다). 껐다 켜도 기억한다.
+    /// 마지막으로 누른 강도 (붙여넣기와 ⌘↩ 가 쓴다). 껐다 켜도 기억한다.
     private(set) var lastLevel: CorrectionLevel {
         didSet { defaults.set(lastLevel.rawValue, forKey: Self.lastLevelKey) }
     }
