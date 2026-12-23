@@ -41,6 +41,58 @@ final class PasteCorrectorTests: XCTestCase {
         XCTAssertTrue(paste.replacesOnPaste, "결과가 보이는 중에 붙여 넣으면 새 글로 바꾼다")
     }
 
+    /// 클립보드를 건드리지 않고 정해 둔 글을 붙여 넣는 칸
+    private final class FakePasteView: PasteTextView {
+        var pasted = ""
+        override func pasteNormally() { insertText(pasted, replacementRange: selectedRange()) }
+    }
+
+    private func box(_ paste: PasteCorrector) -> (FakePasteView, PasteTextBox.Coordinator) {
+        let view = FakePasteView(frame: .init(x: 0, y: 0, width: 300, height: 100)), c = PasteTextBox.Coordinator(corrector: paste)
+        view.delegate = c
+        return (view, c)
+    }
+
+    private func settle(_ paste: PasteCorrector) async {
+        for _ in 0..<20 { await Task.yield(); try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(paste.isWorking)
+    }
+
+    func testPastingFixesRightAwayWithTheLastLevel() async {
+        let paste = make()
+        paste.edited("예전 글 않 돼.")
+        await paste.correct(.polish)
+        sent = []
+        let (view, c) = box(paste)
+        view.pasted = "그건 않 되요."
+        c.paste(into: view)
+        await settle(paste)
+        XCTAssertEqual(sent.map(\.text), ["그건 않 되요."], "이전 글은 지우고 새 글만")
+        XCTAssertEqual(sent.map(\.level), [.polish])
+        XCTAssertEqual(paste.text, "그건 안 돼요.")
+        XCTAssertEqual(copied.last, "그건 안 돼요.")
+    }
+
+    func testPastingIntoTextBeingWrittenOnlyInserts() async {
+        let paste = make()
+        let (view, c) = box(paste)
+        view.insertText("쓰던 글 ", replacementRange: view.selectedRange())
+        view.pasted = "그건 않 되요."
+        c.paste(into: view)
+        await settle(paste)
+        XCTAssertEqual(paste.text, "쓰던 글 그건 않 되요.")
+        XCTAssertEqual(sent.count, 0)
+    }
+
+    func testPastingNothingSendsNothing() async {
+        let paste = make()
+        let (view, c) = box(paste)
+        c.paste(into: view)
+        await settle(paste)
+        XCTAssertEqual(sent.count, 0)
+        XCTAssertEqual(paste.status, .idle)
+    }
+
     func testNothingToFixDoesNotTouchTheClipboard() async {
         let paste = make()
         paste.edited("이미 맞는 문장이에요.")

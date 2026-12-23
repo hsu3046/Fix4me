@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 붙여넣기 교정 칸. 고치는 것은 아래 강도 버튼(⌘↩ = 마지막 강도). 고친 부분은 옅게 칠한다.
+/// 붙여넣기 교정 칸. 붙여 넣으면 마지막으로 누른 강도로 바로 고친다. 다른 강도는 아래 버튼, 쓴 글은 ⌘↩(마지막 강도). 고친 부분은 옅게 칠한다.
 /// SwiftUI TextEditor 는 붙여넣기를 구별할 수 없어서 NSTextView 를 쓴다.
 struct PasteTextBox: NSViewRepresentable {
     let corrector: PasteCorrector
@@ -75,14 +75,17 @@ struct PasteTextBox: NSViewRepresentable {
             corrector.edited(view.string)
         }
 
-        /// 쓰는 중이 아니면 칸을 비우고 받는다 (고치는 것은 버튼으로)
+        /// 쓰는 중이 아니면 칸을 비우고 받아 마지막 강도로 바로 고친다. 칸에서 글을 쓰던 중이면 넣기만 한다
+        /// (쓰던 글이 갑자기 바뀌지 않게 — 고치는 것은 버튼·⌘↩).
         func paste(into view: PasteTextView) {
-            if corrector.replacesOnPaste {
+            let fresh = corrector.replacesOnPaste
+            if fresh {
                 undo.removeAllActions()
                 corrector.clearForPaste()
                 view.string = ""
             }
             view.pasteNormally()
+            if fresh { correct() }   // 글이 아닌 것(이미지 등)을 붙여 넣어 칸이 비었으면 보내지 않는다
         }
 
         func correct() {
@@ -92,7 +95,7 @@ struct PasteTextBox: NSViewRepresentable {
     }
 }
 
-final class PasteTextView: NSTextView {
+class PasteTextView: NSTextView {
     var onPaste: ((PasteTextView) -> Void)?
     var onSubmit: (() -> Void)?
 

@@ -217,7 +217,7 @@ struct SettingsView: View {
                 ZStack(alignment: .topLeading) {
                     PasteTextBox(corrector: paste)
                     if paste.text.isEmpty {
-                        Text("고칠 글을 붙여 넣고 아래 버튼을 누르세요 — 고친 글이 바로 복사돼요")
+                        Text("고칠 글을 붙여 넣으면 마지막에 누른 강도로 바로 고쳐 복사해요")
                             .font(.system(size: 13)).foregroundStyle(.tertiary)
                             .padding(.leading, 5).allowsHitTesting(false)
                     }
