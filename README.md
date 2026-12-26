@@ -33,7 +33,7 @@ You write to people in three languages, and every message costs you a second loo
 - **Fixes text where you type** — Tap `⌥` (Option) twice with your cursor in a text field; no copying, no extra window.
 - **Prepares fixes while you pause** — When you finish a sentence and pause, the section is corrected in the background so the shortcut can apply it without waiting. Sentences you already corrected aren't sent again, and apps where you never apply corrections are skipped automatically.
 - **Shows what will change** — A thin bar marks each section that can be improved. Hover to see the original struck through beside the new text.
-- **Lets you choose how far to go** — *Proofread* fixes mistakes, *Polish* smooths awkward wording, *Rewrite* restructures for clarity.
+- **Lets you choose how far to go** — *Proofread* fixes only what is wrong, *Polish* also untangles sentences that are hard to read, *Rewrite* reworks the whole text. *Proofread* and *Polish* keep your voice (casual words, hedges, laughter); *Rewrite* keeps the politeness level and tidies casual wording.
 - **Works in sections, not walls of text** — Headings, dividers, blank lines, lists and line-break habits are recognised by plain rules, so only the part you changed is sent.
 - **Leaves the wrong things alone** — Code blocks, tables, quotes, signatures and bare links are skipped, and your personal dictionary protects names and terms.
 - **Never overwrites newer typing** — If the text changed while a correction was on its way, nothing is written.
@@ -201,7 +201,7 @@ $B --compare-sentences --judge                  # sentence-by-sentence vs whole 
 /usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "usage"'   # tokens per request
 ```
 
-Language model output varies, so `--evaluate` reports counts rather than pass or fail. A baseline on 25 November 2026, with each case run twice: Proofread 38/38, Polish 37/38, Rewrite 30/32. Both *Rewrite* misses were an overly strict rule that has since been relaxed. On 1 December 2026, with thinking off for Proofread and Polish, three runs: Proofread 55/57 (both misses were 이번주 spacing), Polish 57/57, Rewrite 48/48. The cases are few and short; treat this as a smoke test, not a benchmark. `--lab` and `--compare-sentences` send your saved history to OpenRouter and print only totals.
+Language model output varies, so `--evaluate` reports counts rather than pass or fail. A baseline on 25 November 2026, with each case run twice: Proofread 38/38, Polish 37/38, Rewrite 30/32. Both *Rewrite* misses were an overly strict rule that has since been relaxed. On 1 December 2026, with thinking off for Proofread and Polish, three runs: Proofread 55/57 (both misses were 이번주 spacing), Polish 57/57, Rewrite 48/48. On 26 December 2026 the levels were redefined and 31 cases added, mostly for keeping the writer's voice; three runs, old → new instructions: Proofread 113 → 119 of 123, Polish 115 → 146 of 153, Rewrite 68 → 69 of 69. The instructions were tuned while looking at most of these cases, so expect less on other text. The cases are few and short; treat this as a smoke test, not a benchmark. `--lab` and `--compare-sentences` send your saved history to OpenRouter and print only totals.
 
 ---
 
@@ -231,6 +231,7 @@ Language model output varies, so `--evaluate` reports counts rather than pass or
 - Editors that use a separate field for each block may look like one section per block.
 - *Polish* once turned `12/05` into `December 5`. The instructions now say to keep date formats; not yet checked widely.
 - *Rewrite* can add small words or shift nuance.
+- *Proofread* and *Polish* still sometimes spell out clipped words (걍 → 그냥, 넘 → 너무), and *Polish* can leave a wordy sentence as it is.
 - A field's formatting inside a changed line may be lost.
 - The iPhone keyboard has had little real-world use so far. It moves the cursor briefly to read the text, which takes about half a second.
 

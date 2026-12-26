@@ -66,7 +66,7 @@ Mac·iPhone 공용 (`Shared/`):
 |---|---|
 | `OpenRouterClient.swift` | 교정 요청 1회, 오류 원문(status·metadata.raw) 보존, 응답 상태를 연결 상태로 보고. 서버에 닿기 전 실패(-1004 등)만 한 번 다시, 오류 문구에 짧은 코드 |
 | `CorrectionPipeline.swift` | 강도별 호출 순서. 다시 쓰기는 교정 → 다시 쓰기 (교정 결과는 캐시 공유, 분당 상한에는 2건으로 셈). 단축키·붙여넣기·iPhone 모두 이것을 거친다 |
-| `CorrectionLevel.swift` | 교정 강도(문법 교정·문장 개선·다시 쓰기): 프롬프트 지시·생각 단계 여부·길이 범위·저장 |
+| `CorrectionLevel.swift` | 교정 강도 — 손대는 범위로 나눔(문법 교정 = 틀린 글자, 문장 개선 = 문장 하나 안, 다시 쓰기 = 글 전체. 말투는 앞의 둘이 지키고 다시 쓰기는 높임만): 프롬프트 지시·생각 단계 여부·길이 범위·저장 |
 | `CorrectionParser.swift` | JSON 추출 + 길이 비율로 "대답/번역" 응답 차단 |
 | `CorrectionCache.swift` | 결과 캐시(메모리, 600개) |
 | `Sectioner.swift` | 규칙만으로 섹션 나누기: 줄 종류 → 경계 3단계 → 크기 맞추기, 참고 문맥(가까운 제목 + 앞 덩어리) |
