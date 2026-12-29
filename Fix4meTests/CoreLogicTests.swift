@@ -1080,6 +1080,49 @@ final class ListMarkerTests: XCTestCase {
     }
 }
 
+/// 번호를 피하느라 넓힌 편집이 교정 범위를 벗어나는 경우 (2026-12-30 PR #6 리뷰: 선택한 글에서 앱이 꺼졌다)
+final class MarkerTargetTests: XCTestCase {
+    /// 각 범위의 교정문 → 쓴 뒤의 글 전체, 범위마다의 교정문
+    private func run(_ text: String, markers: [NSRange], _ targets: [(NSRange, String)]) -> (text: String, corrected: [String]) {
+        let ns = text as NSString
+        let raw = targets.map { t, new in
+            TextDiff.edits(old: ns.substring(with: t), new: new).map {
+                TextEdit(range: NSRange(location: t.location + $0.range.location, length: $0.range.length), text: $0.text)
+            }
+        }
+        let r = EditorText.avoiding(markers, perTarget: raw, targets: targets.map(\.0), in: text)
+        return (TextDiff.apply(r.edits.flatMap { $0 }, to: text), r.corrected)
+    }
+
+    func testDeletionAtTheEndOfASelection() {
+        let m = [NSRange(location: 0, length: 2)]
+        for text in ["1.2. text", "1.2.글자", "1.2. 😀끝"] {
+            let r = run(text, markers: m, [(NSRange(location: 0, length: 4), "1.")])
+            XCTAssertEqual(r.corrected, ["1."], text)
+            XCTAssertEqual(r.text, "1." + text.dropFirst(4).drop { $0 == " " }, text)
+        }
+    }
+
+    func testInsertionAtTheEndOfASelection() {
+        let r = run("1.팀 회의", markers: [NSRange(location: 0, length: 2)], [(NSRange(location: 0, length: 2), "1. 새")])
+        XCTAssertEqual(r.corrected, ["1.새"])
+        XCTAssertEqual(r.text, "1.새팀 회의")
+    }
+
+    func testEditInsideTheTargetIsUnchanged() {
+        let r = run("앞\n1.2. 매일 않 해요\n뒤", markers: [NSRange(location: 2, length: 2)], [(NSRange(location: 2, length: 12), "1. 매일 안 해요")])
+        XCTAssertEqual(r.corrected, ["1.매일 안 해요"])
+        XCTAssertEqual(r.text, "앞\n1.매일 안 해요\n뒤")
+    }
+
+    func testNeighbouringTargetsNeverOverlap() {
+        let text = "1.2. 가나"
+        let r = run(text, markers: [NSRange(location: 0, length: 2)], [(NSRange(location: 0, length: 4), "1."), (NSRange(location: 4, length: 3), " 다나")])
+        XCTAssertEqual(r.corrected, ["1.", " 가나"], "겹치는 뒤 편집은 뺀다")
+        XCTAssertEqual(r.text, "1.가나")
+    }
+}
+
 /// Slack 글머리표는 앱 전용 아이콘 글자(U+E506)로 읽히고, AI 는 그 글자를 지운다 (2026-12-30 실측 18/18)
 final class AppGlyphTests: XCTestCase {
     private let g = "\u{E506}"

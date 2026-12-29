@@ -323,6 +323,38 @@ enum EditorText {
         return result
     }
 
+    /// 범위(교정 단위)마다 번호를 피한 편집과, 그 편집대로 고친 그 범위의 글.
+    /// 번호 바로 뒤를 지우는 편집은 오른쪽 글자를 품어 범위 밖까지 나갈 수 있다 (예: "1.2. 글" 에서 "1.2." 만 선택).
+    /// 쓸 편집은 넓힌 그대로 두고, 범위의 글을 만들 때는 밖에서 품은 부분을 뺀다. 앞 범위의 편집과 겹치면 뒤의 것을 뺀다.
+    static func avoiding(
+        _ markers: [NSRange], perTarget: [[TextEdit]], targets: [NSRange], in text: String, why: ((TextEdit, String) -> Void)? = nil
+    ) -> (edits: [[TextEdit]], corrected: [String]) {
+        let ns = text as NSString
+        var edits: [[TextEdit]] = [], corrected: [String] = [], end = 0
+        for (target, raw) in zip(targets, perTarget) {
+            let kept = avoiding(markers, raw, in: text, why: why).filter {
+                guard $0.range.location < end else { return true }
+                why?($0, "overlaps previous target")
+                return false
+            }
+            if let last = kept.last { end = max(end, NSMaxRange(last.range)) }
+            edits.append(kept)
+            corrected.append(TextDiff.apply(kept.map { inside(target, $0, in: ns) }, to: ns.substring(with: target)))
+        }
+        return (edits, corrected)
+    }
+
+    /// 범위 기준 위치로 옮긴 편집. 범위 밖에서 품은 글자는 새 글의 끝에도 그대로 있으므로 양쪽에서 뺀다.
+    private static func inside(_ target: NSRange, _ edit: TextEdit, in ns: NSString) -> TextEdit {
+        let limit = NSMaxRange(target), start = min(edit.range.location, limit), end = min(NSMaxRange(edit.range), limit)
+        var new = edit.text
+        if NSMaxRange(edit.range) > limit {
+            let outside = ns.substring(with: NSRange(location: limit, length: NSMaxRange(edit.range) - limit))
+            new = String(new.dropLast(zip(new.reversed(), outside.reversed()).prefix { $0 == $1 }.count))
+        }
+        return TextEdit(range: NSRange(location: start - target.location, length: end - start), text: new)
+    }
+
     /// 글 조각들(앱이 준 순서)에서 범위에 걸치는 것들의 위치를 합친다. 걸치는 조각이 없으면 nil.
     static func union(of pieces: [(text: String, rect: CGRect)], covering range: NSRange, in text: String) -> CGRect? {
         let ns = text.replacingOccurrences(of: "\u{00A0}", with: " ") as NSString   // 길이가 같은 치환

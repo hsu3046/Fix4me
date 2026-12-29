@@ -149,15 +149,8 @@ final class CorrectionController {
                 let before = perTarget.map(\.count).reduce(0, +)
                 // 진단: 번호 때문에 뺀 편집과 그 이유 — 위치·길이만, 글 내용 없음
                 let markerList = markers.map { "\($0.location)+\($0.length)" }.joined(separator: ",")
-                perTarget = perTarget.map {
-                    EditorText.avoiding(markers, $0, in: field.value) { edit, reason in
-                        self.log.notice("list edit dropped at \(edit.range.location)+\(edit.range.length) new=\((edit.text as NSString).length) reason=\(reason, privacy: .public) markers=\(markerList, privacy: .public) value=\((field.value as NSString).length)")
-                    }
-                }
-                for i in targets.indices {
-                    corrected[i] = TextDiff.apply(perTarget[i].map {
-                        TextEdit(range: NSRange(location: $0.range.location - targets[i].location, length: $0.range.length), text: $0.text)
-                    }, to: originals[i])
+                (perTarget, corrected) = EditorText.avoiding(markers, perTarget: perTarget, targets: targets, in: field.value) { edit, reason in
+                    self.log.notice("list edit dropped at \(edit.range.location)+\(edit.range.length) new=\((edit.text as NSString).length) reason=\(reason, privacy: .public) markers=\(markerList, privacy: .public) value=\((field.value as NSString).length)")
                 }
                 droppedForMarkers = before - perTarget.map(\.count).reduce(0, +)
                 log.notice("list markers=\(markers.count) edits \(before)->\(perTarget.map(\.count).reduce(0, +)) targets=\(targets.map { "\($0.location)+\($0.length)" }.joined(separator: ","), privacy: .public)")
