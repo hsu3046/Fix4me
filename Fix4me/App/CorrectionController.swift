@@ -274,40 +274,13 @@ final class CorrectionController {
         ignored ? "\(app)에서 붙여넣기가 들어가지 않았어요 — 다시 눌러 주세요" : "\(app)에서 고칠 위치를 확인하지 못해 쓰지 않았어요"
     }
 
-    private struct Written {
-        var edits: [TextEdit] = []          // 확인된 것만
-        var method = AXText.WriteMethod.accessibility
-        var mapping = EditorText.Mapping.native
-        var mismatch = false                // 예상과 다른 글이 들어갔다
-        var ignored = false                 // 위치는 맞았는데 앱이 붙여넣기를 받지 않았다
-    }
-
-    /// 뒤에서부터 써서 앞쪽 위치가 밀리지 않게 한다. 매번 지금 글이 예상과 같은지 확인하고, 다르면 멈춘다.
-    private func write(_ edits: [TextEdit], to element: AXUIElement, value: String) async -> Written {
-        var result = Written(), current = value
-        for raw in edits.reversed() {
-            guard let now = AXText.currentValue(element), EditorText.same(now, current) else { break }
-            // 위치를 확인할 수 있게(길이 0 금지), 붙여 넣는 글 양 끝에 공백이 없게, 줄 끝에 닿지 않게
-            let edit = EditorText.offLineEnd(EditorText.solidEdges(EditorText.anchored(raw, in: current), in: current), in: current)
-            switch await AXText.replace(in: element, edit: edit, value: current) {
-            case let .done(method, mapping):
-                if method == .paste { result.method = .paste }
-                result.mapping = mapping
-                result.edits.insert(edit, at: 0)
-                current = (current as NSString).replacingCharacters(in: edit.range, with: edit.text)
-                // 웹 편집기는 붙여 넣은 뒤 한동안 다시 그린다 → 다음 곳을 고르기 전에 가라앉기를 기다린다
-                if method == .paste, result.edits.count < edits.count { await AXText.settle(element) }
-            case .untouched:
-                return result
-            case .ignored:
-                result.ignored = true
-                return result
-            case .mismatch:
-                result.mismatch = true
-                return result
-            }
-        }
-        return result
+    private func write(_ edits: [TextEdit], to element: AXUIElement, value: String) async -> EditWriter.Written {
+        await EditWriter.write(
+            edits, value: value,
+            read: { AXText.currentValue(element) }, isFocused: { AXText.isFocused(element) },
+            settle: { await AXText.settle(element) },
+            replace: { await AXText.replace(in: element, edit: $0, value: $1) }
+        )
     }
 
     // MARK: - 되돌리기

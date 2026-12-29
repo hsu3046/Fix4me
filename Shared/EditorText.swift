@@ -238,7 +238,7 @@ enum EditorText {
     }
 
     /// 번호 자리를 건드리지 않게 고친 편집. 번호를 그대로 옮겨 적은 부분은 떼어 내고, 번호 바로 뒤에 넣는 공백은
-    /// 버린다(화면에는 이미 띄어져 보인다). 번호 자체를 바꾸거나 걸쳐서 떼어 낼 수 없으면 nil (쓰지 않는다).
+    /// 버리고(화면에는 이미 띄어져 보인다), 번호 바로 뒤를 지울 때는 오른쪽 글자를 품는다. 번호 자체를 바꾸거나 걸쳐서 떼어 낼 수 없으면 nil (쓰지 않는다).
     /// 2026-12-21 Slack: 글로는 "1.팀 원" 으로 읽혀 교정이 "1. 팀원" 으로 고치면 번호를 선택할 수 없어 쓰기가 멈췄다.
     /// why: 쓰지 않기로 한 이유를 받는다(진단 기록용 — 위치·길이만, 글 내용 없음).
     static func avoiding(_ markers: [NSRange], _ edit: TextEdit, in text: String, why: ((String) -> Void)? = nil) -> TextEdit? {
@@ -258,13 +258,17 @@ enum EditorText {
                 new = String(new.dropLast(kept.count))
                 range = NSRange(location: range.location, length: m.location - range.location)
             }
-            if range.location == end {
+            // 번호 바로 뒤(사이에 공백만 있을 때도): 넣는 글은 왼쪽(번호)이 아니라 오른쪽 글자에 붙인다. 번호는 고를 수 없어
+            // 왼쪽 글자를 품으면 위치를 확인하지 못한다 (2026-12-30 Slack: "3.2. 매일" 에서 "2." 를 지우려다 ".2." 를 골라 멈춤)
+            if range.location >= end, isBlank(ns, from: end, to: range.location) {
                 new = String(new.drop { $0 == " " || $0 == "\t" })
-                if range.length == 0 {
-                    // 번호 바로 뒤에 넣기: 왼쪽(번호)이 아니라 오른쪽 글자에 붙여야 위치를 확인할 수 있다
-                    guard !new.isEmpty, end < ns.length, ns.character(at: end) != 0x0A else { why?("only space after marker \(m.location)+\(m.length)"); return nil }
-                    let c = ns.rangeOfComposedCharacterSequence(at: end)
-                    range = c
+                if range.length == 0, new.isEmpty { why?("only space after marker \(m.location)+\(m.length)"); return nil }
+                if range.length == 0 || new.isEmpty {
+                    var next = NSMaxRange(range)
+                    if new.isEmpty { while next < ns.length, isBlank(ns, from: next, to: next + 1) { next += 1 } }   // 지우기: 뒤 공백까지
+                    guard next < ns.length, ns.character(at: next) != 0x0A else { why?("nothing right of marker \(m.location)+\(m.length)"); return nil }
+                    let c = ns.rangeOfComposedCharacterSequence(at: next)
+                    range = NSRange(location: range.location, length: NSMaxRange(c) - range.location)
                     new += ns.substring(with: c)
                 }
             }
@@ -273,6 +277,11 @@ enum EditorText {
         }
         guard range.length > 0 || !new.isEmpty, ns.substring(with: range) != new else { why?("nothing left after trimming"); return nil }
         return TextEdit(range: range, text: new)
+    }
+
+    /// 그 사이가 비었거나 같은 줄의 공백뿐인지
+    private static func isBlank(_ ns: NSString, from start: Int, to end: Int) -> Bool {
+        ns.substring(with: NSRange(location: start, length: end - start)).allSatisfy { $0.isWhitespace && !$0.isNewline }
     }
 
     /// 편집 목록(앞에서부터)에 적용. 번호를 피하느라 넓어진 편집이 앞 편집과 겹치면 뒤의 것을 뺀다.
