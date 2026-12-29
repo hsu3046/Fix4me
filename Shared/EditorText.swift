@@ -169,6 +169,33 @@ enum EditorText {
         return new.joined(separator: "\n")
     }
 
+    /// 앱 전용 아이콘 글자(유니코드 사설 영역) 하나인지. Slack 은 글머리표를 U+E506 으로 알려 준다 (실측 2026-12-30).
+    /// 사용자가 직접 쓸 수 있는 애플 로고(U+F8FF)는 뺀다.
+    private static func isIconGlyph(_ c: Character) -> Bool {
+        c.unicodeScalars.count == 1 && (0xE000..<0xF8FF).contains(c.unicodeScalars.first!.value)
+    }
+
+    /// 줄 머리의 아이콘 글머리표는 원문대로 둔다. AI 가 지우거나 다른 글머리표로 바꾸는데, 화면에서 고를 수 없는 글자라
+    /// 그대로 쓰려 하면 위치를 확인하지 못한다. 줄 수가 달라졌으면 짝을 알 수 없어 그대로 둔다.
+    static func keepingListGlyphs(of original: String, in corrected: String) -> String {
+        let old = original.components(separatedBy: "\n")
+        var new = corrected.components(separatedBy: "\n")
+        guard old.count == new.count else { return corrected }
+        let bullets: Set<Character> = ["•", "◦", "▪", "‣", "·", "–", "-", "*", "●"]
+        for i in old.indices {
+            let line = old[i].drop { $0.isWhitespace }
+            guard let glyph = line.first, isIconGlyph(glyph) else { continue }
+            let rest = line.dropFirst().drop { $0.isWhitespace }
+            let head = old[i].dropLast(rest.count)   // 들여쓰기 + 글머리표 + 뒤 공백
+            var body = new[i].drop { $0.isWhitespace }
+            if let first = body.first, first == glyph || bullets.contains(first) && first != rest.first {
+                body = body.dropFirst().drop { $0.isWhitespace }
+            }
+            new[i] = String(head) + String(body)
+        }
+        return new.joined(separator: "\n")
+    }
+
     /// 붙여 넣은 뒤의 글이 "예상한 글에서 붙여 넣은 자리 바로 뒤 줄바꿈 하나만 빠진" 것인지 (줄이 합쳐짐).
     /// end = 예상한 글에서 붙여 넣은 글이 끝나는 위치 (UTF-16).
     static func lostBreak(expected: String, now: String, at end: Int) -> Bool {
@@ -208,10 +235,11 @@ enum EditorText {
 
     // MARK: - 목록 번호 (글처럼 읽히지만 고칠 수 없는 장식)
 
-    /// 목록 번호·글머리표처럼 생긴 글인지: "1." "12." "a)" "iv." "•" 등
+    /// 목록 번호·글머리표처럼 생긴 글인지: "1." "12." "a)" "iv." "•", 앱 전용 아이콘 글자 등
     static func isListMarker(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespaces)
         if ["•", "◦", "▪", "‣", "·", "–", "-", "*"].contains(t) { return true }
+        if t.count == 1, let c = t.first, isIconGlyph(c) { return true }
         return t.range(of: #"^([0-9]{1,3}|[a-zA-Z]|[ivxlcIVXLC]{1,6})[.)]$"#, options: .regularExpression) != nil
     }
 

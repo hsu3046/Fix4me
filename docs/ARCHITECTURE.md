@@ -123,7 +123,7 @@ Mac:
 
 ```bash
 ./scripts/build.sh        # xcodegen → xcodebuild → Apple Development 인증서 서명 → dist/Fix4me.app
-xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-30 기준 202개)
+xcodebuild -project Fix4me.xcodeproj -scheme Fix4me -derivedDataPath build/DerivedData test   # 단위 시험 (2026-12-30 기준 206개)
 xcodebuild -project Fix4me.xcodeproj -scheme Fix4meiOS -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build   # iPhone 쪽 컴파일만 확인 (서명 없이)
 dist/Fix4me.app/Contents/MacOS/Fix4me --compare "비교할 문장"   # 세 강도 결과 비교 (개발용)
 dist/Fix4me.app/Contents/MacOS/Fix4me --sections 파일               # LLM 없이 섹션 경계만 출력 (개발용)
@@ -165,6 +165,7 @@ dist/Fix4me.app/Contents/MacOS/Fix4me --lab / --compare-sentences --judge     # 
 - **웹 입력창(X 등)의 선택은 줄바꿈 하나만큼 넘칠 수 있다** (2026-12-05 진단 기록으로 확정). 확인할 때 끝 줄바꿈을 지우고 비교하면 넘친 선택이 통과해, 붙여 넣는 순간 문단이 붙는다("같습니다.대부분은"). → 쓰기 직전 확인(`isSelection`)은 앞뒤 줄바꿈 개수까지 비교하고, 넘쳤으면 넘친 만큼 줄여서(`overshoot`, 앞뒤 모두) 다시 선택·확인한다. 그 앞의 줄 맞추기(`isLineSelection`)는 뒤 넘침만 받는다(시작 위치는 맞으므로). 앞으로 넘친 줄 선택은 시작이 어긋난 것이라 받지 않는다.
 - **줄 끝에서 끝나는 선택은 아랫줄 시작에 잡힐 수 있다** (2026-12-08, X). 선택된 글은 같아 보여 확인을 통과하고 붙여 넣으면 줄이 합쳐진다 → 같은 끝 글자를 빼 줄 끝에 닿지 않게(`offLineEnd`), 줄 끝 공백은 원문대로 두고(`keepingLineEndSpaces`, `CorrectionService.correct`), 그래도 합쳐지면 줄바꿈을 양옆 글자 사이에 넣어 되살리고 다시 확인(`lostBreak`, `breakRepair`, `AXText.restoreBreak`). Slack 은 붙여 넣는 글 **끝**의 줄바꿈을 버린다.
 - **Slack 번호 목록** (2026-12-21 실측): 글에는 번호가 붙어 읽히고(`1.팀원`) 위치도 번호를 세지만, 그 줄을 선택해 읽으면 번호가 빠지고, 선택 끝이 다음 번호 바로 앞이면 다음 항목 글까지 읽힌다. 번호 자체는 고를 수 없다. → 번호를 건드리는 편집은 빼고, 번호 바로 뒤를 지울 때는 왼쪽(번호)이 아니라 오른쪽 글자를 품고(`avoiding`), 줄 맞추기는 번호 빠진 줄도 받고(`isListLine`) 줄 끝 글자를 빼고 고른다(`alignmentRange`).
+- **Slack 글머리표 목록** (2026-12-30 실측): ●는 `•` 가 아니라 앱 전용 아이콘 글자(U+E506)로 줄 머리에 붙어 읽히고(`AXList > 항목 > 첫 AXGroup`), AI 는 그 글자를 지운다. → 사설 영역 글자 하나도 목록 표시로 보고(`isListMarker`), 교정 결과의 줄 머리에 되돌려 놓는다(`keepingListGlyphs`, `CorrectionService.correct`). 줄 수가 바뀐 결과는 되돌리지 못한다.
 - 막대가 안 뜨는 이유: `/usr/bin/log show --last 1d --predicate 'subsystem == "com.aib.fix4me" AND category == "status"'` (앱과 이유만, 글 내용 없음)
 
 - **손쉬운 사용을 켰는데 "필요함"이 남는다는 보고 (2026-11-25, 원인 미확정)**: 항목 재허용·앱 재시작 뒤 정상. 실행 중 프로세스도 tccd 에서 허용 응답을 받았으므로 "프로세스가 옛 값을 붙잡는다"는 설명은 맞지 않는다.

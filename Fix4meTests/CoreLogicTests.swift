@@ -1080,6 +1080,39 @@ final class ListMarkerTests: XCTestCase {
     }
 }
 
+/// Slack 글머리표는 앱 전용 아이콘 글자(U+E506)로 읽히고, AI 는 그 글자를 지운다 (2026-12-30 실측 18/18)
+final class AppGlyphTests: XCTestCase {
+    private let g = "\u{E506}"
+    private func keep(_ a: String, _ b: String) -> String { EditorText.keepingListGlyphs(of: a, in: b) }
+
+    func testIconGlyphIsAListMarker() {
+        XCTAssertTrue(EditorText.isListMarker(g))
+        XCTAssertTrue(EditorText.isLineSelection("방송 관계자", of: g + "방송 관계자"))
+        XCTAssertFalse(EditorText.isListMarker(g + "방"))
+        XCTAssertFalse(EditorText.isListMarker("\u{F8FF}"), "사용자가 직접 쓸 수 있는 애플 로고는 아니다")
+    }
+
+    func testGlyphComesBackWhereTheModelDroppedOrChangedIt() {
+        let old = "할 일\n\(g)방송 관계자 한테\n\(g)검색 노출"
+        let want = "할 일\n\(g)방송 관계자한테\n\(g)검색 노출"
+        for new in ["할 일\n방송 관계자한테\n검색 노출", "할 일\n\(g) 방송 관계자한테\n\(g)검색 노출", "할 일\n• 방송 관계자한테\n- 검색 노출"] {
+            XCTAssertEqual(keep(old, new), want)
+        }
+        XCTAssertEqual(keep("  \(g) - 가", "- 나"), "  \(g) - 나", "원문에 직접 쓴 글머리표는 남긴다")
+        XCTAssertEqual(keep("- 가\n나", "가\n나"), "가\n나", "아이콘 글자가 없는 줄은 건드리지 않는다")
+        XCTAssertEqual(keep(old, "할 일 방송"), "할 일 방송", "줄 수가 다르면 짝을 알 수 없다")
+    }
+
+    func testOnlyTheRealFixIsWritten() {
+        let text = "할 일\n\(g)방송 관계자 한테\n\(g)검색 노출"
+        let marks = EditorText.markerRanges([("할 일", false), (g, true), ("방송 관계자 한테", false), (g, true), ("검색 노출", false)], in: text)
+        XCTAssertEqual(marks, [NSRange(location: 4, length: 1), NSRange(location: 15, length: 1)])
+        let edits = EditorText.avoiding(marks, TextDiff.edits(old: text, new: keep(text, "할 일\n방송 관계자한테\n검색 노출")), in: text)
+        XCTAssertEqual(edits.count, 1)
+        XCTAssertEqual(TextDiff.apply(edits, to: text), "할 일\n\(g)방송 관계자한테\n\(g)검색 노출")
+    }
+}
+
 /// 여러 곳을 쓰는 순서. 한 곳의 위치를 확인하지 못해도(글은 그대로) 나머지는 계속 쓴다.
 @MainActor
 final class EditWriterTests: XCTestCase {

@@ -37,7 +37,7 @@ final class CorrectionService {
         guard isOn() else { throw CorrectionError.off }
         let key = key(text, level)
         if let hit = cache.value(for: key) { return hit }
-        if let running = inFlight[key] { return EditorText.keepingLineEndSpaces(of: text, in: try await running.value) }
+        if let running = inFlight[key] { return Self.keepingFixtures(of: text, in: try await running.value) }
 
         let dictionary = key.dictionary
         let task = Task {
@@ -50,9 +50,14 @@ final class CorrectionService {
         }
         inFlight[key] = task
         defer { inFlight[key] = nil }
-        let result = EditorText.keepingLineEndSpaces(of: text, in: try await task.value)
+        let result = Self.keepingFixtures(of: text, in: try await task.value)
         cache.insert(result, for: key)
         return result
+    }
+
+    /// 고치지 않고 원문대로 둘 것: 앱이 그린 글머리표, 줄 끝 공백
+    private static func keepingFixtures(of text: String, in corrected: String) -> String {
+        EditorText.keepingLineEndSpaces(of: text, in: EditorText.keepingListGlyphs(of: text, in: corrected))
     }
 
     // MARK: - 섹션
