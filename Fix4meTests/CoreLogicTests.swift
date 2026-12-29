@@ -1042,4 +1042,170 @@ final class ListMarkerTests: XCTestCase {
         let e = TextEdit(range: at("완료"), text: "끝")
         XCTAssertEqual(EditorText.avoiding(markers, e, in: value), e)
     }
+
+    // MARK: 번호 바로 뒤를 지우기 (2026-12-30 Slack: "3.2. 매일" 의 "2." 를 지우려다 번호의 점까지 골라 멈췄다)
+
+    /// 쓰기 직전까지 넓힌 범위
+    private func widened(_ e: TextEdit, in text: String) -> TextEdit {
+        EditorText.offLineEnd(EditorText.solidEdges(EditorText.anchored(e, in: text), in: text), in: text)
+    }
+
+    func testDeletingRightAfterMarkerNeverSelectsTheMarker() {
+        let text = "앞 줄입니다.\n1.사과 관리\n2.3. 배 노출 증대\n3.2. 매일 연습 분석\n4. X가나\n뒷줄입니다."
+        let ns = text as NSString
+        let marks = ["1.사", "2.3", "3.2", "4. X"].map { NSRange(location: ns.range(of: "\n" + $0).location + 1, length: 2) }
+        let clean = "앞 줄입니다.\n1.사과 관리\n2.배 노출 증대\n3.매일 연습 분석\n4. 가나\n뒷줄입니다."
+        for corrected in [clean, clean.replacingOccurrences(of: "2.배", with: "2. 배").replacingOccurrences(of: "3.매", with: "3. 매")] {
+            let edits = EditorText.avoiding(marks, TextDiff.edits(old: text, new: corrected), in: text)
+            XCTAssertEqual(edits.count, 3)
+            for e in edits.map({ widened($0, in: text) }) {
+                XCTAssertFalse(marks.contains { NSIntersectionRange($0, e.range).length > 0 }, ns.substring(with: e.range))
+                XCTAssertFalse(e.text.isEmpty)
+                XCTAssertEqual(e.text.first?.isWhitespace, false)
+            }
+            // 번호 뒤 공백은 화면에 이미 있어 넣지 않는다
+            XCTAssertEqual(TextDiff.apply(edits.map { widened($0, in: text) }, to: text), clean)
+        }
+    }
+
+    func testDeletingAfterMarkerInAShortItem() {
+        let text = "3.2. 가\n끝"   // 남는 글자가 줄 끝 한 글자뿐
+        let e = EditorText.avoiding([NSRange(location: 0, length: 2)], TextEdit(range: NSRange(location: 2, length: 3), text: ""), in: text)
+        XCTAssertEqual(e.map { widened($0, in: text) }, TextEdit(range: NSRange(location: 2, length: 4), text: "가"))
+    }
+
+    func testDeletingAWholeItemIsNotWritten() {
+        let text = "1.둘\n2.셋"   // 남는 글자가 없으면 고를 옆 글자도 없다
+        XCTAssertNil(EditorText.avoiding([NSRange(location: 0, length: 2)], TextEdit(range: NSRange(location: 2, length: 1), text: ""), in: text))
+    }
+}
+
+/// 번호를 피하느라 넓힌 편집이 교정 범위를 벗어나는 경우 (2026-12-30 PR #6 리뷰: 선택한 글에서 앱이 꺼졌다)
+final class MarkerTargetTests: XCTestCase {
+    /// 각 범위의 교정문 → 쓴 뒤의 글 전체, 범위마다의 교정문
+    private func run(_ text: String, markers: [NSRange], _ targets: [(NSRange, String)]) -> (text: String, corrected: [String]) {
+        let ns = text as NSString
+        let raw = targets.map { t, new in
+            TextDiff.edits(old: ns.substring(with: t), new: new).map {
+                TextEdit(range: NSRange(location: t.location + $0.range.location, length: $0.range.length), text: $0.text)
+            }
+        }
+        let r = EditorText.avoiding(markers, perTarget: raw, targets: targets.map(\.0), in: text)
+        return (TextDiff.apply(r.edits.flatMap { $0 }, to: text), r.corrected)
+    }
+
+    func testDeletionAtTheEndOfASelection() {
+        let m = [NSRange(location: 0, length: 2)]
+        for text in ["1.2. text", "1.2.글자", "1.2. 😀끝"] {
+            let r = run(text, markers: m, [(NSRange(location: 0, length: 4), "1.")])
+            XCTAssertEqual(r.corrected, ["1."], text)
+            XCTAssertEqual(r.text, "1." + text.dropFirst(4).drop { $0 == " " }, text)
+        }
+    }
+
+    func testInsertionAtTheEndOfASelection() {
+        let r = run("1.팀 회의", markers: [NSRange(location: 0, length: 2)], [(NSRange(location: 0, length: 2), "1. 새")])
+        XCTAssertEqual(r.corrected, ["1.새"])
+        XCTAssertEqual(r.text, "1.새팀 회의")
+    }
+
+    func testEditInsideTheTargetIsUnchanged() {
+        let r = run("앞\n1.2. 매일 않 해요\n뒤", markers: [NSRange(location: 2, length: 2)], [(NSRange(location: 2, length: 12), "1. 매일 안 해요")])
+        XCTAssertEqual(r.corrected, ["1.매일 안 해요"])
+        XCTAssertEqual(r.text, "앞\n1.매일 안 해요\n뒤")
+    }
+
+    func testNeighbouringTargetsNeverOverlap() {
+        let text = "1.2. 가나"
+        let r = run(text, markers: [NSRange(location: 0, length: 2)], [(NSRange(location: 0, length: 4), "1."), (NSRange(location: 4, length: 3), " 다나")])
+        XCTAssertEqual(r.corrected, ["1.", " 가나"], "겹치는 뒤 편집은 뺀다")
+        XCTAssertEqual(r.text, "1.가나")
+    }
+}
+
+/// Slack 글머리표는 앱 전용 아이콘 글자(U+E506)로 읽히고, AI 는 그 글자를 지운다 (2026-12-30 실측 18/18)
+final class AppGlyphTests: XCTestCase {
+    private let g = "\u{E506}"
+    private func keep(_ a: String, _ b: String) -> String { EditorText.keepingListGlyphs(of: a, in: b) }
+
+    func testIconGlyphIsAListMarker() {
+        XCTAssertTrue(EditorText.isListMarker(g))
+        XCTAssertTrue(EditorText.isLineSelection("방송 관계자", of: g + "방송 관계자"))
+        XCTAssertFalse(EditorText.isListMarker(g + "방"))
+        XCTAssertFalse(EditorText.isListMarker("\u{F8FF}"), "사용자가 직접 쓸 수 있는 애플 로고는 아니다")
+    }
+
+    func testGlyphComesBackWhereTheModelDroppedOrChangedIt() {
+        let old = "할 일\n\(g)방송 관계자 한테\n\(g)검색 노출"
+        let want = "할 일\n\(g)방송 관계자한테\n\(g)검색 노출"
+        for new in ["할 일\n방송 관계자한테\n검색 노출", "할 일\n\(g) 방송 관계자한테\n\(g)검색 노출", "할 일\n• 방송 관계자한테\n- 검색 노출"] {
+            XCTAssertEqual(keep(old, new), want)
+        }
+        XCTAssertEqual(keep("  \(g) - 가", "- 나"), "  \(g) - 나", "원문에 직접 쓴 글머리표는 남긴다")
+        XCTAssertEqual(keep("- 가\n나", "가\n나"), "가\n나", "아이콘 글자가 없는 줄은 건드리지 않는다")
+        XCTAssertEqual(keep(old, "할 일 방송"), "할 일 방송", "줄 수가 다르면 짝을 알 수 없다")
+    }
+
+    func testOnlyTheRealFixIsWritten() {
+        let text = "할 일\n\(g)방송 관계자 한테\n\(g)검색 노출"
+        let marks = EditorText.markerRanges([("할 일", false), (g, true), ("방송 관계자 한테", false), (g, true), ("검색 노출", false)], in: text)
+        XCTAssertEqual(marks, [NSRange(location: 4, length: 1), NSRange(location: 15, length: 1)])
+        let edits = EditorText.avoiding(marks, TextDiff.edits(old: text, new: keep(text, "할 일\n방송 관계자한테\n검색 노출")), in: text)
+        XCTAssertEqual(edits.count, 1)
+        XCTAssertEqual(TextDiff.apply(edits, to: text), "할 일\n\(g)방송 관계자한테\n\(g)검색 노출")
+    }
+}
+
+/// 여러 곳을 쓰는 순서. 한 곳의 위치를 확인하지 못해도(글은 그대로) 나머지는 계속 쓴다.
+@MainActor
+final class EditWriterTests: XCTestCase {
+    private let value = "a1\nb1\nc1\nd1\ne1"
+    private var text = "", focused = true, tried: [Int] = []
+
+    /// 줄마다 숫자를 2 로. results: 앞에서부터 센 줄 번호별 결과(없으면 성공)
+    private func run(_ results: [Int: AXText.WriteResult]) async -> EditWriter.Written {
+        text = value; tried = []
+        let edits = TextDiff.edits(old: value, new: value.replacingOccurrences(of: "1", with: "2"))
+        XCTAssertEqual(edits.count, 5)
+        return await EditWriter.write(
+            edits, value: value, read: { self.text }, isFocused: { self.focused }, settle: {},
+            replace: { edit, current in
+                let line = (current as NSString).substring(to: edit.range.location).filter { $0 == "\n" }.count
+                self.tried.append(line)
+                if let r = results[line] { return r }
+                self.text = (current as NSString).replacingCharacters(in: edit.range, with: edit.text)
+                return .done(.paste, .native)
+            }
+        )
+    }
+
+    func testOneUnconfirmedPlaceDoesNotStopTheRest() async {
+        let w = await run([2: .untouched])
+        XCTAssertEqual(tried, [4, 3, 2, 1, 0])
+        XCTAssertEqual(w.edits.count, 4)
+        XCTAssertEqual(text, "a2\nb2\nc1\nd2\ne2")
+        // 일부만 쓴 것도 되돌리면 원문
+        XCTAssertEqual(TextDiff.apply(TextDiff.inverse(of: w.edits, in: value), to: text), value)
+    }
+
+    func testStopsAfterThreeFailuresInARow() async {
+        let w = await run([4: .untouched, 3: .untouched, 2: .untouched])
+        XCTAssertEqual(tried, [4, 3, 2])
+        XCTAssertTrue(w.edits.isEmpty)
+        // 사이에 성공하면 다시 센다
+        let mixed = await run([4: .untouched, 3: .untouched, 1: .untouched])
+        XCTAssertEqual(tried, [4, 3, 2, 1, 0])
+        XCTAssertEqual(mixed.edits.count, 2)
+    }
+
+    func testStopsWhenFocusMovedOrTextMayHaveChanged() async {
+        focused = false
+        _ = await run([3: .untouched])
+        XCTAssertEqual(tried, [4, 3])
+        focused = true
+        let mismatch = await run([3: .mismatch])
+        XCTAssertEqual(tried, [4, 3]); XCTAssertTrue(mismatch.mismatch)
+        let ignored = await run([3: .ignored])
+        XCTAssertEqual(tried, [4, 3]); XCTAssertTrue(ignored.ignored)
+    }
 }

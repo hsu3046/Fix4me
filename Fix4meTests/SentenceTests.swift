@@ -92,6 +92,14 @@ final class SentenceServiceTests: XCTestCase {
         XCTAssertEqual(s.cached(old, level: .polish), out, "미리보기도 같은 결과를 쓴다")
     }
 
+    func testListGlyphsStayInTheResult() async throws {
+        let s = CorrectionService(call: { _, _, _, _ in "방송 관계자한테\n검색 노출" }, dictionary: { [] }, isOn: { true })
+        let old = "\u{E506}방송 관계자 한테\n\u{E506}검색 노출"
+        let out = try await s.correct(old, level: .polish, before: "")
+        XCTAssertEqual(out, "\u{E506}방송 관계자한테\n\u{E506}검색 노출")
+        XCTAssertEqual(s.cached(old, level: .polish), out)
+    }
+
     func testUnitsSkipLockedSentences() {
         let section = "고친 문장입니다. 새 문장 않 써요. 또 하나. 고친 둘째. 끝 조각"
         let locked: (String) -> Bool = { ["고친 문장입니다.", "고친 둘째."].contains($0) }

@@ -169,6 +169,33 @@ enum EditorText {
         return new.joined(separator: "\n")
     }
 
+    /// 앱 전용 아이콘 글자(유니코드 사설 영역) 하나인지. Slack 은 글머리표를 U+E506 으로 알려 준다 (실측 2026-12-30).
+    /// 사용자가 직접 쓸 수 있는 애플 로고(U+F8FF)는 뺀다.
+    private static func isIconGlyph(_ c: Character) -> Bool {
+        c.unicodeScalars.count == 1 && (0xE000..<0xF8FF).contains(c.unicodeScalars.first!.value)
+    }
+
+    /// 줄 머리의 아이콘 글머리표는 원문대로 둔다. AI 가 지우거나 다른 글머리표로 바꾸는데, 화면에서 고를 수 없는 글자라
+    /// 그대로 쓰려 하면 위치를 확인하지 못한다. 줄 수가 달라졌으면 짝을 알 수 없어 그대로 둔다.
+    static func keepingListGlyphs(of original: String, in corrected: String) -> String {
+        let old = original.components(separatedBy: "\n")
+        var new = corrected.components(separatedBy: "\n")
+        guard old.count == new.count else { return corrected }
+        let bullets: Set<Character> = ["•", "◦", "▪", "‣", "·", "–", "-", "*", "●"]
+        for i in old.indices {
+            let line = old[i].drop { $0.isWhitespace }
+            guard let glyph = line.first, isIconGlyph(glyph) else { continue }
+            let rest = line.dropFirst().drop { $0.isWhitespace }
+            let head = old[i].dropLast(rest.count)   // 들여쓰기 + 글머리표 + 뒤 공백
+            var body = new[i].drop { $0.isWhitespace }
+            if let first = body.first, first == glyph || bullets.contains(first) && first != rest.first {
+                body = body.dropFirst().drop { $0.isWhitespace }
+            }
+            new[i] = String(head) + String(body)
+        }
+        return new.joined(separator: "\n")
+    }
+
     /// 붙여 넣은 뒤의 글이 "예상한 글에서 붙여 넣은 자리 바로 뒤 줄바꿈 하나만 빠진" 것인지 (줄이 합쳐짐).
     /// end = 예상한 글에서 붙여 넣은 글이 끝나는 위치 (UTF-16).
     static func lostBreak(expected: String, now: String, at end: Int) -> Bool {
@@ -208,10 +235,11 @@ enum EditorText {
 
     // MARK: - 목록 번호 (글처럼 읽히지만 고칠 수 없는 장식)
 
-    /// 목록 번호·글머리표처럼 생긴 글인지: "1." "12." "a)" "iv." "•" 등
+    /// 목록 번호·글머리표처럼 생긴 글인지: "1." "12." "a)" "iv." "•", 앱 전용 아이콘 글자 등
     static func isListMarker(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespaces)
         if ["•", "◦", "▪", "‣", "·", "–", "-", "*"].contains(t) { return true }
+        if t.count == 1, let c = t.first, isIconGlyph(c) { return true }
         return t.range(of: #"^([0-9]{1,3}|[a-zA-Z]|[ivxlcIVXLC]{1,6})[.)]$"#, options: .regularExpression) != nil
     }
 
@@ -238,7 +266,7 @@ enum EditorText {
     }
 
     /// 번호 자리를 건드리지 않게 고친 편집. 번호를 그대로 옮겨 적은 부분은 떼어 내고, 번호 바로 뒤에 넣는 공백은
-    /// 버린다(화면에는 이미 띄어져 보인다). 번호 자체를 바꾸거나 걸쳐서 떼어 낼 수 없으면 nil (쓰지 않는다).
+    /// 버리고(화면에는 이미 띄어져 보인다), 번호 바로 뒤를 지울 때는 오른쪽 글자를 품는다. 번호 자체를 바꾸거나 걸쳐서 떼어 낼 수 없으면 nil (쓰지 않는다).
     /// 2026-12-21 Slack: 글로는 "1.팀 원" 으로 읽혀 교정이 "1. 팀원" 으로 고치면 번호를 선택할 수 없어 쓰기가 멈췄다.
     /// why: 쓰지 않기로 한 이유를 받는다(진단 기록용 — 위치·길이만, 글 내용 없음).
     static func avoiding(_ markers: [NSRange], _ edit: TextEdit, in text: String, why: ((String) -> Void)? = nil) -> TextEdit? {
@@ -258,13 +286,17 @@ enum EditorText {
                 new = String(new.dropLast(kept.count))
                 range = NSRange(location: range.location, length: m.location - range.location)
             }
-            if range.location == end {
+            // 번호 바로 뒤(사이에 공백만 있을 때도): 넣는 글은 왼쪽(번호)이 아니라 오른쪽 글자에 붙인다. 번호는 고를 수 없어
+            // 왼쪽 글자를 품으면 위치를 확인하지 못한다 (2026-12-30 Slack: "3.2. 매일" 에서 "2." 를 지우려다 ".2." 를 골라 멈춤)
+            if range.location >= end, isBlank(ns, from: end, to: range.location) {
                 new = String(new.drop { $0 == " " || $0 == "\t" })
-                if range.length == 0 {
-                    // 번호 바로 뒤에 넣기: 왼쪽(번호)이 아니라 오른쪽 글자에 붙여야 위치를 확인할 수 있다
-                    guard !new.isEmpty, end < ns.length, ns.character(at: end) != 0x0A else { why?("only space after marker \(m.location)+\(m.length)"); return nil }
-                    let c = ns.rangeOfComposedCharacterSequence(at: end)
-                    range = c
+                if range.length == 0, new.isEmpty { why?("only space after marker \(m.location)+\(m.length)"); return nil }
+                if range.length == 0 || new.isEmpty {
+                    var next = NSMaxRange(range)
+                    if new.isEmpty { while next < ns.length, isBlank(ns, from: next, to: next + 1) { next += 1 } }   // 지우기: 뒤 공백까지
+                    guard next < ns.length, ns.character(at: next) != 0x0A else { why?("nothing right of marker \(m.location)+\(m.length)"); return nil }
+                    let c = ns.rangeOfComposedCharacterSequence(at: next)
+                    range = NSRange(location: range.location, length: NSMaxRange(c) - range.location)
                     new += ns.substring(with: c)
                 }
             }
@@ -273,6 +305,11 @@ enum EditorText {
         }
         guard range.length > 0 || !new.isEmpty, ns.substring(with: range) != new else { why?("nothing left after trimming"); return nil }
         return TextEdit(range: range, text: new)
+    }
+
+    /// 그 사이가 비었거나 같은 줄의 공백뿐인지
+    private static func isBlank(_ ns: NSString, from start: Int, to end: Int) -> Bool {
+        ns.substring(with: NSRange(location: start, length: end - start)).allSatisfy { $0.isWhitespace && !$0.isNewline }
     }
 
     /// 편집 목록(앞에서부터)에 적용. 번호를 피하느라 넓어진 편집이 앞 편집과 겹치면 뒤의 것을 뺀다.
@@ -284,6 +321,38 @@ enum EditorText {
             result.append(e)
         }
         return result
+    }
+
+    /// 범위(교정 단위)마다 번호를 피한 편집과, 그 편집대로 고친 그 범위의 글.
+    /// 번호 바로 뒤를 지우는 편집은 오른쪽 글자를 품어 범위 밖까지 나갈 수 있다 (예: "1.2. 글" 에서 "1.2." 만 선택).
+    /// 쓸 편집은 넓힌 그대로 두고, 범위의 글을 만들 때는 밖에서 품은 부분을 뺀다. 앞 범위의 편집과 겹치면 뒤의 것을 뺀다.
+    static func avoiding(
+        _ markers: [NSRange], perTarget: [[TextEdit]], targets: [NSRange], in text: String, why: ((TextEdit, String) -> Void)? = nil
+    ) -> (edits: [[TextEdit]], corrected: [String]) {
+        let ns = text as NSString
+        var edits: [[TextEdit]] = [], corrected: [String] = [], end = 0
+        for (target, raw) in zip(targets, perTarget) {
+            let kept = avoiding(markers, raw, in: text, why: why).filter {
+                guard $0.range.location < end else { return true }
+                why?($0, "overlaps previous target")
+                return false
+            }
+            if let last = kept.last { end = max(end, NSMaxRange(last.range)) }
+            edits.append(kept)
+            corrected.append(TextDiff.apply(kept.map { inside(target, $0, in: ns) }, to: ns.substring(with: target)))
+        }
+        return (edits, corrected)
+    }
+
+    /// 범위 기준 위치로 옮긴 편집. 범위 밖에서 품은 글자는 새 글의 끝에도 그대로 있으므로 양쪽에서 뺀다.
+    private static func inside(_ target: NSRange, _ edit: TextEdit, in ns: NSString) -> TextEdit {
+        let limit = NSMaxRange(target), start = min(edit.range.location, limit), end = min(NSMaxRange(edit.range), limit)
+        var new = edit.text
+        if NSMaxRange(edit.range) > limit {
+            let outside = ns.substring(with: NSRange(location: limit, length: NSMaxRange(edit.range) - limit))
+            new = String(new.dropLast(zip(new.reversed(), outside.reversed()).prefix { $0 == $1 }.count))
+        }
+        return TextEdit(range: NSRange(location: start - target.location, length: end - start), text: new)
     }
 
     /// 글 조각들(앱이 준 순서)에서 범위에 걸치는 것들의 위치를 합친다. 걸치는 조각이 없으면 nil.
